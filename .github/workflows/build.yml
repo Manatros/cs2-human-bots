@@ -25,6 +25,7 @@ jobs:
       - name: Check Python tools, shell script and personalities.json
         run: |
           python3 -m py_compile tools/*.py
+          python3 tools/release_notes.py --check
           bash -n installer/install_server.sh
           python3 -c "import json; d=json.load(open('src/HumanBots/personalities.json', encoding='utf-8')); assert len(d)>=15; print('Personalities JSON OK:', len(d))"
 
@@ -120,10 +121,16 @@ jobs:
             fi
           done
 
+      - name: Write release notes from CHANGELOG.md
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 tools/release_notes.py "$GITHUB_REF_NAME" > dist/RELEASE_NOTES.md
+
       - uses: actions/upload-artifact@v4
         with:
           name: cs2-human-bots
-          path: dist/cs2-human-bots-*.zip
+          path: |
+            dist/cs2-human-bots-*.zip
+            dist/RELEASE_NOTES.md
           if-no-files-found: error
 
   release:
@@ -140,4 +147,4 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file dist/RELEASE_NOTES.md --verify-tag
