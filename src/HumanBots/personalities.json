@@ -1,0 +1,213 @@
+[
+  {
+    "id": "entry_aggro", "name": "W-Key Entry", "role": "entry", "style": "aggressive",
+    "description": "High-tempo explosive space taker: sharp first-bullet aim, aggressive early peeks, high opening duel rate.",
+    "skillDelta": 4.0, "reactionDelta": -0.02, "focusScale": 0.88, "aggressionDelta": 24.0, "teamworkDelta": -4.0,
+    "ecoDisciplineDelta": -0.06, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": true, "prefersKits": false,
+    "weightLow": 1.0, "weightMid": 1.2, "weightHigh": 1.5, "weightPro": 1.8,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.15, "dropBias": 0.35, "burstScale": 1.15,
+    "smokePushChance": 0.50, "overRotateChance": 0.25, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.92,
+    "crouchDuelScale": 0.90, "strafeDuelScale": 1.30, "jiggleScale": 1.30,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "mp9"], "tWeaponPref": ["ak47", "galilar", "mac10"]
+  },
+  {
+    "id": "entry_neutral", "name": "Space Taker", "role": "entry", "style": "neutral",
+    "description": "Standard site entry who fights for map control and looks for team trades.",
+    "skillDelta": 1.0, "reactionDelta": -0.01, "focusScale": 0.96, "aggressionDelta": 14.0, "teamworkDelta": 4.0,
+    "ecoDisciplineDelta": 0.0, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.0, "weightMid": 1.2, "weightHigh": 1.3, "weightPro": 1.2,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.25, "dropBias": 0.50, "burstScale": 1.00,
+    "smokePushChance": 0.35, "overRotateChance": 0.22, "stubbornAnchorChance": 0.06, "knifeSprintChance": 0.88,
+    "crouchDuelScale": 1.00, "strafeDuelScale": 1.10, "jiggleScale": 1.10,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar", "mac10"]
+  },
+  {
+    "id": "entry_defensive", "name": "Contact Opener", "role": "entry", "style": "defensive",
+    "description": "Cautious opener who waits for utility/info before committing to site hits.",
+    "skillDelta": 0.0, "reactionDelta": 0.01, "focusScale": 0.98, "aggressionDelta": 4.0, "teamworkDelta": 10.0,
+    "ecoDisciplineDelta": 0.06, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 0.8, "weightMid": 1.0, "weightHigh": 1.1, "weightPro": 1.0,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.60, "burstScale": 0.95,
+    "smokePushChance": 0.20, "overRotateChance": 0.15, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.82,
+    "crouchDuelScale": 1.05, "strafeDuelScale": 0.95, "jiggleScale": 1.15,
+    "ctWeaponPref": ["m4a1_silencer", "aug", "famas"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "awper_aggro", "name": "Flick AWPer", "role": "awper", "style": "aggressive",
+    "description": "Aggressive playmaking sniper: fast flicks, peeks for early opening picks, bold angles.",
+    "skillDelta": 4.0, "reactionDelta": -0.03, "focusScale": 0.80, "aggressionDelta": 10.0, "teamworkDelta": -2.0,
+    "ecoDisciplineDelta": 0.08, "ignoresTeamCalls": false, "prefersAwp": true, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 0.6, "weightMid": 1.0, "weightHigh": 1.4, "weightPro": 1.6,
+    "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.30, "burstScale": 1.00,
+    "smokePushChance": 0.30, "overRotateChance": 0.22, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.85,
+    "crouchDuelScale": 0.80, "strafeDuelScale": 1.15, "jiggleScale": 1.20,
+    "ctWeaponPref": ["awp", "m4a1_silencer", "m4a1", "ssg08"], "tWeaponPref": ["awp", "ak47", "galilar", "ssg08"]
+  },
+  {
+    "id": "awper_neutral", "name": "Hybrid AWPer", "role": "awper", "style": "neutral",
+    "description": "Balanced sniper who holds main sightlines and rotates dynamically with team calls.",
+    "skillDelta": 2.0, "reactionDelta": -0.015, "focusScale": 0.86, "aggressionDelta": -8.0, "teamworkDelta": 4.0,
+    "ecoDisciplineDelta": 0.10, "ignoresTeamCalls": false, "prefersAwp": true, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.0, "weightMid": 1.2, "weightHigh": 1.3, "weightPro": 1.3,
+    "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.60, "dropBias": 0.40, "burstScale": 1.00,
+    "smokePushChance": 0.18, "overRotateChance": 0.18, "stubbornAnchorChance": 0.10, "knifeSprintChance": 0.82,
+    "crouchDuelScale": 0.80, "strafeDuelScale": 0.90, "jiggleScale": 0.90,
+    "ctWeaponPref": ["awp", "m4a1_silencer", "ssg08"], "tWeaponPref": ["awp", "ak47", "ssg08"]
+  },
+  {
+    "id": "awper_defensive", "name": "Turret AWPer", "role": "awper", "style": "defensive",
+    "description": "Patient static sniper who locks down long lanes and avoids risky re-peeks.",
+    "skillDelta": 1.0, "reactionDelta": -0.01, "focusScale": 0.82, "aggressionDelta": -24.0, "teamworkDelta": 2.0,
+    "ecoDisciplineDelta": 0.14, "ignoresTeamCalls": false, "prefersAwp": true, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.2, "weightMid": 1.1, "weightHigh": 1.2, "weightPro": 1.4,
+    "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.75, "dropBias": 0.40, "burstScale": 1.00,
+    "smokePushChance": 0.08, "overRotateChance": 0.08, "stubbornAnchorChance": 0.18, "knifeSprintChance": 0.75,
+    "crouchDuelScale": 0.75, "strafeDuelScale": 0.65, "jiggleScale": 0.60,
+    "ctWeaponPref": ["awp", "aug", "m4a1_silencer"], "tWeaponPref": ["awp", "ak47"]
+  },
+  {
+    "id": "rifler_aggro", "name": "Aim Star", "role": "rifler", "style": "aggressive",
+    "description": "Mechanically sharp star rifler: crisp pre-aim, high duel confidence, above-average aim for rank.",
+    "skillDelta": 6.0, "reactionDelta": -0.025, "focusScale": 0.82, "aggressionDelta": 16.0, "teamworkDelta": 0.0,
+    "ecoDisciplineDelta": -0.04, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 0.5, "weightMid": 1.0, "weightHigh": 1.5, "weightPro": 2.0,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.20, "dropBias": 0.40, "burstScale": 1.10,
+    "smokePushChance": 0.42, "overRotateChance": 0.22, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.90,
+    "crouchDuelScale": 0.95, "strafeDuelScale": 1.35, "jiggleScale": 1.25,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "aug"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "rifler_neutral", "name": "Allrounder", "role": "rifler", "style": "neutral",
+    "description": "Well-rounded rifler adapting between site takes, holds and mid-round trades.",
+    "skillDelta": 0.0, "reactionDelta": 0.0, "focusScale": 1.0, "aggressionDelta": 0.0, "teamworkDelta": 6.0,
+    "ecoDisciplineDelta": 0.02, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 1.2, "weightMid": 1.2, "weightHigh": 1.2, "weightPro": 1.0,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.55, "burstScale": 1.00,
+    "smokePushChance": 0.28, "overRotateChance": 0.22, "stubbornAnchorChance": 0.06, "knifeSprintChance": 0.86,
+    "crouchDuelScale": 1.00, "strafeDuelScale": 1.00, "jiggleScale": 1.00,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "rifler_defensive", "name": "Refrag Specialist", "role": "rifler", "style": "defensive",
+    "description": "Disciplined second-in trader who plays off teammates and excels in late-round clutches.",
+    "skillDelta": 1.0, "reactionDelta": 0.005, "focusScale": 0.94, "aggressionDelta": -12.0, "teamworkDelta": 14.0,
+    "ecoDisciplineDelta": 0.08, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 0.6, "weightMid": 1.0, "weightHigh": 1.3, "weightPro": 1.5,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.65, "burstScale": 0.90,
+    "smokePushChance": 0.15, "overRotateChance": 0.15, "stubbornAnchorChance": 0.10, "knifeSprintChance": 0.84,
+    "crouchDuelScale": 1.10, "strafeDuelScale": 0.95, "jiggleScale": 0.85,
+    "ctWeaponPref": ["m4a1_silencer", "aug", "m4a1"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "lurker_aggro", "name": "Flank Hunter", "role": "lurker", "style": "aggressive",
+    "description": "Opportunistic lurker who pushes gaps, vents and smokes to punish rotating opponents.",
+    "skillDelta": 2.0, "reactionDelta": -0.01, "focusScale": 0.94, "aggressionDelta": 8.0, "teamworkDelta": -18.0,
+    "ecoDisciplineDelta": -0.05, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": true, "prefersKits": false,
+    "weightLow": 0.9, "weightMid": 1.2, "weightHigh": 1.2, "weightPro": 1.1,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.30, "dropBias": 0.30, "burstScale": 1.05,
+    "smokePushChance": 0.45, "overRotateChance": 0.15, "stubbornAnchorChance": 0.35, "knifeSprintChance": 0.80,
+    "crouchDuelScale": 0.90, "strafeDuelScale": 1.10, "jiggleScale": 1.10,
+    "ctWeaponPref": ["m4a1_silencer", "mp9", "famas"], "tWeaponPref": ["ak47", "mac10", "galilar"]
+  },
+  {
+    "id": "lurker_neutral", "name": "Silent Lurker", "role": "lurker", "style": "neutral",
+    "description": "Classic off-site controller who cuts rotations and creates cross-map pressure.",
+    "skillDelta": 1.0, "reactionDelta": 0.0, "focusScale": 0.96, "aggressionDelta": -10.0, "teamworkDelta": -16.0,
+    "ecoDisciplineDelta": 0.04, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 0.8, "weightMid": 1.0, "weightHigh": 1.3, "weightPro": 1.4,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.35, "burstScale": 0.95,
+    "smokePushChance": 0.22, "overRotateChance": 0.10, "stubbornAnchorChance": 0.40, "knifeSprintChance": 0.72,
+    "crouchDuelScale": 0.95, "strafeDuelScale": 0.95, "jiggleScale": 0.90,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "lurker_defensive", "name": "Late Rat", "role": "lurker", "style": "defensive",
+    "description": "Extremely patient late-round lurker who holds deep flanks and plays for 1vX clutches.",
+    "skillDelta": 0.0, "reactionDelta": 0.015, "focusScale": 0.95, "aggressionDelta": -24.0, "teamworkDelta": -22.0,
+    "ecoDisciplineDelta": 0.10, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.0, "weightMid": 1.1, "weightHigh": 1.2, "weightPro": 1.2,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.65, "dropBias": 0.35, "burstScale": 0.90,
+    "smokePushChance": 0.08, "overRotateChance": 0.06, "stubbornAnchorChance": 0.50, "knifeSprintChance": 0.65,
+    "crouchDuelScale": 1.05, "strafeDuelScale": 0.80, "jiggleScale": 0.70,
+    "ctWeaponPref": ["m4a1_silencer", "aug"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "support_aggro", "name": "Wildcard Force", "role": "support", "style": "aggressive",
+    "description": "Unpredictable playmaker: buys P90/Deagle/SMG on lower ranks, aggressive info pushes on high ranks.",
+    "skillDelta": -1.0, "reactionDelta": 0.0, "focusScale": 1.08, "aggressionDelta": 14.0, "teamworkDelta": -8.0,
+    "ecoDisciplineDelta": -0.25, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": true, "prefersKits": false,
+    "weightLow": 1.5, "weightMid": 1.1, "weightHigh": 0.6, "weightPro": 0.2,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 4, "saveBias": 0.15, "dropBias": 0.35, "burstScale": 1.20,
+    "smokePushChance": 0.50, "overRotateChance": 0.32, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.90,
+    "crouchDuelScale": 1.20, "strafeDuelScale": 1.05, "jiggleScale": 1.15,
+    "ctWeaponPref": ["mp9", "p90", "m4a1", "famas"], "tWeaponPref": ["p90", "mac10", "ak47", "galilar"]
+  },
+  {
+    "id": "support_neutral", "name": "Utility Enabler", "role": "support", "style": "neutral",
+    "description": "Team-first enabler who buys kits/smokes and trades behind entry players.",
+    "skillDelta": -2.0, "reactionDelta": 0.01, "focusScale": 1.04, "aggressionDelta": -6.0, "teamworkDelta": 18.0,
+    "ecoDisciplineDelta": 0.10, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 0.6, "weightMid": 1.0, "weightHigh": 1.4, "weightPro": 1.6,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.80, "burstScale": 0.95,
+    "smokePushChance": 0.25, "overRotateChance": 0.25, "stubbornAnchorChance": 0.04, "knifeSprintChance": 0.86,
+    "crouchDuelScale": 1.00, "strafeDuelScale": 0.90, "jiggleScale": 0.90,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "support_defensive", "name": "Rock Anchor", "role": "support", "style": "defensive",
+    "description": "Stalwart bombsite anchor who stalls pushes, buys defuse kits and rarely gives up site control for free.",
+    "skillDelta": -1.0, "reactionDelta": 0.01, "focusScale": 1.00, "aggressionDelta": -20.0, "teamworkDelta": 20.0,
+    "ecoDisciplineDelta": 0.12, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 0.7, "weightMid": 1.0, "weightHigh": 1.5, "weightPro": 1.8,
+    "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.40, "dropBias": 0.70, "burstScale": 0.95,
+    "smokePushChance": 0.12, "overRotateChance": 0.04, "stubbornAnchorChance": 0.12, "knifeSprintChance": 0.80,
+    "crouchDuelScale": 0.75, "strafeDuelScale": 0.70, "jiggleScale": 0.60,
+    "ctWeaponPref": ["aug", "m4a1", "m4a1_silencer"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "solo_hero", "name": "SoloQ Hero", "role": "rifler", "style": "selfish",
+    "description": "Classic mid-rank ego player who ignores team calls/comp, hunts highlight clips solo and breaks eco for Deagle/Scout/AK.",
+    "skillDelta": 3.5, "reactionDelta": -0.015, "focusScale": 0.92, "aggressionDelta": 18.0, "teamworkDelta": -34.0,
+    "ecoDisciplineDelta": -0.35, "ignoresTeamCalls": true, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.1, "weightMid": 1.9, "weightHigh": 0.7, "weightPro": 0.0,
+    "temperament": "solo", "maxPerTeam": 1, "tiltAfterLosses": 3, "saveBias": 0.15, "dropBias": 0.05, "burstScale": 1.20,
+    "smokePushChance": 0.60, "overRotateChance": 0.18, "stubbornAnchorChance": 0.55, "knifeSprintChance": 0.94,
+    "crouchDuelScale": 1.15, "strafeDuelScale": 1.20, "jiggleScale": 1.20,
+    "forceWeaponPref": ["ak47", "ssg08", "deagle"], "ctForceWeaponPref": ["m4a1_silencer", "ssg08", "deagle"],
+    "ctWeaponPref": ["m4a1_silencer", "ssg08", "deagle"], "tWeaponPref": ["ak47", "ssg08", "deagle"]
+  },
+  {
+    "id": "kd_baiter", "name": "K/D Baiter", "role": "lurker", "style": "selfish",
+    "description": "Plays strictly for stats: hangs back behind teammates, rarely entries, saves guns instead of taking risky retakes.",
+    "skillDelta": 0.5, "reactionDelta": 0.01, "focusScale": 0.96, "aggressionDelta": -30.0, "teamworkDelta": -28.0,
+    "ecoDisciplineDelta": 0.15, "ignoresTeamCalls": true, "prefersAwp": false, "prefersSmgs": false, "prefersKits": false,
+    "weightLow": 1.4, "weightMid": 1.5, "weightHigh": 0.5, "weightPro": 0.0,
+    "temperament": "baiter", "maxPerTeam": 1, "tiltAfterLosses": 4, "saveBias": 0.85, "dropBias": 0.05, "burstScale": 0.95,
+    "smokePushChance": 0.06, "overRotateChance": 0.10, "stubbornAnchorChance": 0.60, "knifeSprintChance": 0.70,
+    "crouchDuelScale": 1.05, "strafeDuelScale": 0.80, "jiggleScale": 0.70,
+    "ctWeaponPref": ["m4a1_silencer", "aug"], "tWeaponPref": ["ak47", "galilar"]
+  },
+  {
+    "id": "tilt_forcer", "name": "Perma-Forcer", "role": "entry", "style": "selfish",
+    "description": "Never saves with the team: buys P90/MP9/MAC-10/Deagle every round regardless of economy, rushes without waiting.",
+    "skillDelta": -2.0, "reactionDelta": 0.015, "focusScale": 1.10, "aggressionDelta": 22.0, "teamworkDelta": -25.0,
+    "ecoDisciplineDelta": -0.55, "ignoresTeamCalls": true, "prefersAwp": false, "prefersSmgs": true, "prefersKits": false,
+    "weightLow": 2.0, "weightMid": 1.1, "weightHigh": 0.2, "weightPro": 0.0,
+    "temperament": "tilt", "maxPerTeam": 1, "tiltAfterLosses": 2, "saveBias": 0.05, "dropBias": 0.10, "burstScale": 1.35,
+    "smokePushChance": 0.65, "overRotateChance": 0.30, "stubbornAnchorChance": 0.25, "knifeSprintChance": 0.95,
+    "crouchDuelScale": 1.30, "strafeDuelScale": 0.55, "jiggleScale": 0.80,
+    "forceWeaponPref": ["p90", "mp9", "mac10", "deagle"],
+    "ctWeaponPref": ["p90", "mp9", "famas", "m4a1"], "tWeaponPref": ["p90", "mac10", "galilar", "ak47"]
+  },
+  {
+    "id": "igl_captain", "name": "Team Captain (IGL)", "role": "support", "style": "teamplayer",
+    "description": "Selfless team player: 100% eco discipline, always buys defuse kits & rifles for team synergy, executes calls cleanly.",
+    "skillDelta": -1.5, "reactionDelta": 0.01, "focusScale": 1.00, "aggressionDelta": -8.0, "teamworkDelta": 26.0,
+    "ecoDisciplineDelta": 0.25, "ignoresTeamCalls": false, "prefersAwp": false, "prefersSmgs": false, "prefersKits": true,
+    "weightLow": 0.2, "weightMid": 0.7, "weightHigh": 1.5, "weightPro": 2.0,
+    "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.50, "dropBias": 0.90, "burstScale": 0.95,
+    "smokePushChance": 0.20, "overRotateChance": 0.10, "stubbornAnchorChance": 0.04, "knifeSprintChance": 0.86,
+    "crouchDuelScale": 0.95, "strafeDuelScale": 0.95, "jiggleScale": 1.00,
+    "ctWeaponPref": ["m4a1_silencer", "m4a1", "aug"], "tWeaponPref": ["ak47", "galilar"]
+  }
+]

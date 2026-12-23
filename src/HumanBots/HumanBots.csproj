@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>HumanBots</AssemblyName>
+    <RootNamespace>HumanBots</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <!-- Reproducible build: no PDB and no local paths inside HumanBots.dll -->
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
+    <Deterministic>true</Deterministic>
+    <PathMap>$(MSBuildProjectDirectory)=/_/HumanBots</PathMap>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <!-- Optional: pass -p:CS2_CSS_DIR=/path/to/game/csgo/addons/counterstrikesharp to build against local DLLs -->
+    <CS2_CSS_DIR Condition="'$(CS2_CSS_DIR)' == ''"></CS2_CSS_DIR>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(CS2_CSS_DIR)' != ''">
+    <Reference Include="CounterStrikeSharp.API">
+      <HintPath>$(CS2_CSS_DIR)\api\CounterStrikeSharp.API.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BotControllerApi">
+      <HintPath>$(CS2_CSS_DIR)\shared\BotControllerApi\BotControllerApi.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(CS2_CSS_DIR)' == ''">
+    <PackageReference Include="CounterStrikeSharp.API" Version="1.0.380" PrivateAssets="all" />
+    <!-- Compile-time only. UndefineProperties keeps "dotnet build -o dist/..." from dropping the stub DLL into dist. -->
+    <ProjectReference Include="../BotControllerApi.Stub/BotControllerApi.Stub.csproj"
+                      UndefineProperties="OutDir;OutputPath;_CommandLineDefinedOutputPath">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="personalities.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

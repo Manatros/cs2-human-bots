@@ -1,0 +1,80 @@
+# CS2 HumanBots
+
+> Open-source CounterStrikeSharp (.NET 10) plugin and calibration toolkit for human-like, rank-calibrated Counter-Strike 2 bots (Premier 5k-25k+, Competitive Silver II to Global Elite, plus Tier-1 Pro), with 19 extensible JSON player personalities, mixed-rank 5-stack friend simulation, custom map grenade training, and a VAC-isolated offline hardlink sandbox.
+
+Author: Manatros
+License: MIT (except src/BotControllerApi.Stub/ under AGPL-3.0-only)
+
+## Search Keywords
+- Counter-Strike 2 bot plugin
+- human-like CS2 bots
+- rank calibrated bots
+- CounterStrikeSharp
+- custom map grenade lineups
+- mixed rank 5-stack
+- CS2 bot personalities
+- VAC-isolated offline setup
+
+## Key Capabilities
+- Rank calibration grounded in real anti-cheater-filtered CS2 `.dem` replays (`demoparser2`) and public CS2 rank telemetry.
+- 19 JSON-configurable personalities (`src/HumanBots/personalities.json`): Entry, AWPer, Rifler, Lurker, Support in aggressive/neutral/defensive styles plus SoloQ Hero, K/D Baiter, Perma-Forcer, and Team Captain (IGL), weighted by rank Elo with per-match form variance.
+- Mixed-rank 5-stack teams (`humanbots_team_t p5k,p10k,p15k,p20k,p25k`, `humanbots_team_ct ...`, `humanbots_slot ...`).
+- Per-round UCB1 bandit tactic adaptation and realistic CS2 economy (including CT Kevlar-without-helmet buys against AK rounds).
+- VAC-isolated offline setup: `installer/install_sandbox.ps1` builds an isolated NTFS hardlink sandbox outside Steam and `installer/launch_offline.ps1` enforces `-insecure +sv_lan 1`.
+
+## Important Files
+- [README.md](README.md): Overview, compatibility matrix, benchmarks, commands, and quickstart.
+- [SECURITY_VAC.md](SECURITY_VAC.md): Anti-cheat safety architecture and hardlink sandbox design.
+- [Rank benchmarks](docs/RANK_BENCHMARKS.md): Real demo benchmarks and anti-cheater filter specification.
+- [Personality guide](docs/PERSONALITIES.md): v1.1 JSON fields and mixed-rank 5-stacks.
+- [Custom maps](docs/CUSTOM_MAPS.md): Server-log grenade workflow for custom maps.
+- [CONTRIBUTING.md](CONTRIBUTING.md): Personality authoring and build workflow.
+- [CHANGELOG.md](CHANGELOG.md): Release history and v1.1.0 changes.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Upstream licenses and attribution.
+- [License](LICENSE): MIT license for original code and documentation (`src/BotControllerApi.Stub/LICENSE` is AGPL-3.0-only).
+- `src/HumanBots/HumanBotsPlugin.cs`: CounterStrikeSharp plugin source.
+- `src/HumanBots/personalities.json`: Extensible bot personality definitions.
+- `tools/demo_bench.py`: Parse real CS2 `.dem` files with anti-cheater filtering.
+- `tools/metrics_ext.py`: Extract human-comparable metrics from CS2 `server.log`.
+- `tools/nade_trainer.py`: Score and prune custom map grenade lineups from live bot rounds.
+
+## Requirements
+- Counter-Strike 2 and CS2 Dedicated Server.
+- Metamod:Source 2.x.
+- CounterStrikeSharp.
+- CS2-Bot-Improver, including `BotControllerApi`, for runtime bot control.
+- .NET 10 SDK only for source builds; end users use the Release ZIP.
+- NTFS is required for the Windows hardlink sandbox; unsupported hardlinks fail safely without modifying Steam.
+- The Windows sandbox copy footprint is approximately ~500 MB for mutable/non-binary files.
+
+## Supported Modes
+- Windows offline/LAN sandbox.
+- Linux or Windows dedicated server.
+- Rank overrides and mixed-rank teams.
+- Custom-map server-log playtesting and grenade training.
+
+## Platform Install Commands
+
+Windows offline:
+```powershell
+dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots
+powershell -ExecutionPolicy Bypass -File installer/install_sandbox.ps1 -BotImproverDir "path\to\CS2-Bot-Improver"
+powershell -ExecutionPolicy Bypass -File installer/launch_offline.ps1 -Map de_dust2 -Rank p15k
+```
+
+Dedicated server:
+```text
+Copy the release plugin directory into game/csgo/addons/counterstrikesharp/plugins/HumanBots/
+Add: humanbots_rank p15k
+Or: humanbots_team_t p5k,p10k,p15k,p20k,p25k
+```
+
+Linux dedicated server:
+```text
+installer/install_server.sh
+```
+
+Package layout:
+- Release ZIP: `HumanBots/` at the ZIP root.
+- Source clone/build: `dist/HumanBots/`.
+- Clone the repository for `tools/`; the Release ZIP does not include `tools/`.

@@ -1,0 +1,143 @@
+name: Build & Verify
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check Python tools, shell script and personalities.json
+        run: |
+          python3 -m py_compile tools/*.py
+          bash -n installer/install_server.sh
+          python3 -c "import json; d=json.load(open('src/HumanBots/personalities.json', encoding='utf-8')); assert len(d)>=15; print('Personalities JSON OK:', len(d))"
+
+      - name: Build HumanBots plugin (against BotControllerApi.Stub, without CS2_CSS_DIR)
+        run: dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots
+
+      - name: Assert the BotControllerApi stub is not in the release output
+        run: |
+          test -f dist/HumanBots/HumanBots.dll
+          test -f dist/HumanBots/personalities.json
+          if find dist -iname 'BotControllerApi*' | grep -q .; then
+            echo "::error::BotControllerApi.dll must not be part of the release output"
+            exit 1
+          fi
+
+      - name: Check that the tag matches ModuleVersion
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(sed -n 's/.*ModuleVersion => "\([^"]*\)".*/\1/p' src/HumanBots/HumanBotsPlugin.cs)"
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::Tag ${GITHUB_REF#refs/tags/} does not match ModuleVersion $version"
+            exit 1
+          fi
+
+      - name: Scan for local or personal path leaks
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, sys
+          # Patterns are assembled so this workflow does not match itself.
+          octet = r'\.\d{1,3}'
+          start, end = r'(?<![\w.])', r'(?!\.?\d)'
+          pattern = re.compile('|'.join([
+              r'(?i:[A-Z]:[\\/]+' + 'Users)',
+              '/' + 'Users/',
+              '/' + 'home/',
+              # private IPv4; 10.0.0.0 is skipped because .NET assembly versions look like it
+              start + '10' + r'(?!\.0\.0\.0' + end + ')' + octet * 3 + end,
+              start + '192' + r'\.168' + octet * 2 + end,
+              start + '172' + r'\.(?:1[6-9]|2\d|3[01])' + octet * 2 + end,
+              # UNC server share (not escaped backslashes in regex or JSON strings)
+              r'(?<![\\\w*)\]])' + r'\\{2}[A-Za-z][\w-]+\\[A-Za-z][\w$-]+',
+          ]))
+          files = subprocess.check_output(['git', 'ls-files', '-z'], text=True).split('\0')
+          files = [f for f in files if f] + ['dist/HumanBots/HumanBots.dll']
+          bad = []
+          for name in files:
+              data = pathlib.Path(name).read_bytes()
+              # UTF-8 for text/metadata, UTF-16 (both alignments) for .NET string literals
+              texts = [data.decode('utf-8', 'ignore')]
+              if name.endswith('.dll'):
+                  texts += [data.decode('utf-16-le', 'ignore'), data[1:].decode('utf-16-le', 'ignore')]
+              if any(pattern.search(t) for t in texts):
+                  bad.append(name)
+          if bad:
+              sys.exit('Local path or private IP found in: ' + ', '.join(bad))
+          print(f'No leaks in {len(files)} files')
+          PY
+
+      - name: Package release zip
+        run: |
+          ref="${GITHUB_REF_NAME//\//-}"
+          stage="$RUNNER_TEMP/package"
+          mkdir -p "$stage/HumanBots" "$stage/installer"
+          cp dist/HumanBots/HumanBots.dll dist/HumanBots/personalities.json "$stage/HumanBots/"
+          cp -r docs "$stage/docs"
+          cp installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh "$stage/installer/"
+          cp README.md SECURITY_VAC.md LICENSE "$stage/"
+          if [ -f THIRD_PARTY_NOTICES.md ]; then cp THIRD_PARTY_NOTICES.md "$stage/"; fi
+          chmod +x "$stage/installer/install_server.sh"
+          (cd "$stage" && find . -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+          zip_path="$PWD/dist/cs2-human-bots-$ref.zip"
+          (cd "$stage" && zip -r -X "$zip_path" .)
+
+          # Verify what users actually download
+          check="$RUNNER_TEMP/verify"
+          unzip -q "$zip_path" -d "$check"
+          (cd "$check" && sha256sum -c SHA256SUMS.txt)
+          dll_size=$(stat -c %s "$check/HumanBots/HumanBots.dll")
+          if [ "$dll_size" -le 10240 ]; then
+            echo "::error::HumanBots.dll is only $dll_size bytes"
+            exit 1
+          fi
+          if unzip -l "$zip_path" | grep -i BotControllerApi; then
+            echo "::error::BotControllerApi must not be inside the release zip"
+            exit 1
+          fi
+          for entry in HumanBots/HumanBots.dll HumanBots/personalities.json \
+              installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh \
+              README.md SECURITY_VAC.md LICENSE THIRD_PARTY_NOTICES.md docs/RANK_BENCHMARKS.md; do
+            if [ ! -f "$check/$entry" ]; then
+              echo "::error::missing in release zip: $entry"
+              exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cs2-human-bots
+          path: dist/cs2-human-bots-*.zip
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cs2-human-bots
+          path: dist
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
