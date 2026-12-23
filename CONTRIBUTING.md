@@ -80,6 +80,14 @@ For a local server runtime, set `CS2_CSS_DIR` to the CounterStrikeSharp server d
 dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots -p:CS2_CSS_DIR="path\to\game\csgo\addons\counterstrikesharp"
 ```
 
+## Translations
+
+- Short READMEs: `docs/i18n/README.<code>.md`. Simplified Chinese, Russian, and Brazilian Portuguese are in the repository root. The English `README.md` is authoritative.
+- Launcher: `launcher/translations.json`. Copy an existing language block, change the code, `name`, and `strings`, and keep all keys.
+- Keep commands, rank IDs, file names, and `-insecure +sv_lan 1` untranslated. The safety warning must keep its full meaning.
+- When adding a language, add it to the language bar of every README.
+- Check your work with `python tools/check_i18n.py` and, on Windows, `powershell -STA -File launcher/HumanBotsLauncher.ps1 -SelfTest`.
+
 ## Pull Request Checklist
 
 - No secrets or credential data.

@@ -1,5 +1,7 @@
 # CS2 HumanBots — Human-Like, Rank-Calibrated Counter-Strike 2 Bots
 
+**Language:** **English** · [简体中文](README.zh-CN.md) · [Русский](README.ru.md) · [Português (BR)](README.pt-BR.md) · [Deutsch](docs/i18n/README.de.md) · [Español](docs/i18n/README.es.md) · [Français](docs/i18n/README.fr.md) · [Italiano](docs/i18n/README.it.md) · [Polski](docs/i18n/README.pl.md) · [Čeština](docs/i18n/README.cs.md) · [Українська](docs/i18n/README.uk.md) · [Türkçe](docs/i18n/README.tr.md) · [العربية](docs/i18n/README.ar.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Bahasa Indonesia](docs/i18n/README.id.md) · [Tiếng Việt](docs/i18n/README.vi.md)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CS2](https://img.shields.io/badge/Game-Counter--Strike%202-orange.svg)](https://www.counter-strike.net/)
 [![CounterStrikeSharp](https://img.shields.io/badge/Runtime-CounterStrikeSharp%20%2F%20.NET%2010-purple.svg)](https://docs.cssharp.dev/)
@@ -36,6 +38,15 @@ Valve's stock CS2 bots play passively and use no coordinated utility. Uncalibrat
 - **19 Extensible Player Personalities (`personalities.json`):** Every role (`entry`, `awper`, `rifler`, `lurker`, `support`) comes in `aggressive`, `neutral`, and `defensive` variants — plus realistic solo-queue archetypes (**SoloQ Hero**, **K/D Baiter**, **Perma-Forcer**, **Team Captain/IGL**) distributed realistically by rank. Each bot keeps its playstyle throughout the match (with natural match-to-match form variance) so human players can read and counter them.
 - **Mixed-Rank 5-Stack Friend Simulation:** Mix completely different ranks inside the same team (e.g., `humanbots_team_t p5k,p10k,p15k,p20k,p25k`) to simulate a real friend group spanning multiple skill brackets.
 - **Dedicated Server & Custom Map Playtesting Ready:** Works seamlessly on private practice servers, Linux/Windows dedicated servers, and custom Workshop maps (including an automated grenade lineup evaluator/trainer).
+
+## New in v1.3: Launcher, Team Orders & Presets
+
+- **Windows launcher:** `launcher/Launch-HumanBots.bat` picks map, ranks, and presets, and checks that your Steam installation is untouched. No console needed. See [docs/LAUNCHER.md](docs/LAUNCHER.md).
+- **Orders for your bot teammates:** ping a site, use the radio, or type `!a`, `!b`, `!mid`, `!fake a`, `!split b`, `!eco`, `!force`, `!save`, `!drop`. `!auto` hands the calls back to the bots, `!bots` lists all commands.
+- **Match presets:** `!preset friendgroup` or `humanbots_preset friendgroup` (also `silver`, `balanced`, `faceit10`, `pro`, `soloq`).
+- **Optional local LLM caller:** off by default, see [docs/LLM_IGL.md](docs/LLM_IGL.md).
+
+Known limits of this version are listed in the [changelog](CHANGELOG.md).
 
 ## v1.2 Macro Strats, Micro Plays, Clutches & Realistic Comms
 

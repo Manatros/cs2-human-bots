@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows semantic-style versioning for releases.
 
+## [Unreleased]
+
+## [1.3.0] - 2026-12-23
+
+### Added
+- Team orders for human players: pings, radio site calls and chat commands (`!a`, `!b`, `!mid`, `!fake`, `!split`, `!eco`, `!force`, `!save`, `!drop`, `!auto`). A planted or dropped bomb overrides older orders.
+- Match control from chat for the host or an admin: `!bots`, `!rank`, `!preset`, `!aimfeel`, `!chat`, `!voice`, `!allchat`, `!roster`.
+- One-word presets (`friendgroup`, `silver`, `balanced`, `faceit10`, `pro`, `soloq`), also as `humanbots_preset`.
+- Windows launcher (`launcher/Launch-HumanBots.bat`) with map, rank and preset selection and a check that the Steam installation is untouched.
+- Turn speed, view distance and view cone scale with rank and are restored on unload. `humanbots_aim_feel` adjusts them.
+- Burst length and pause per weapon.
+- CT helmet buys follow an estimate from visible information (round results, kill feed, guns seen or heard), never from the enemy's real money.
+- Bots react to nearby sounds by raising their attention for a few seconds.
+- `tools/rank_vpk_tuner.py` and an optional local LLM caller (`tools/llm_igl/`, off by default).
+- READMEs in Simplified Chinese, Russian and Brazilian Portuguese.
+- Short READMEs in 13 more languages under `docs/i18n/`: German, Spanish, French, Italian, Polish, Czech, Ukrainian, Turkish, Arabic, Japanese, Korean, Indonesian, and Vietnamese.
+- The same 13 languages in the Windows launcher (`launcher/translations.json`), with right-to-left layout for Arabic.
+- `tools/check_i18n.py`, run in CI, checks links, language bars, commands, and safety flags in every translated README.
+
+### Changed
+- View, movement, fire and weapon control go through one arbiter, so plants, defuses and grenades win over smaller plays.
+
+### Known limits
+- Turning away from flashes and pre-aiming corners need BotController functions that 0.9.2 (bundled with CS2-Bot-Improver 1.4.10) does not have. With 0.9.2 both stay inactive.
+- Bots of `p20k` and above still land too many headshots against each other: 59% (`p20k`), 58% (`p25k`) and 67% (`pro`) in 2 to 3 matches each, against targets of 47-53%, 50-56% and 52-59%. The new turn-speed and view limits did not measurably change this.
+- The fake reload never fired in 6 matches that counted reloads (66 reloads).
+- Pings, radio calls and chat orders have not been tested with a human player in a live match yet.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

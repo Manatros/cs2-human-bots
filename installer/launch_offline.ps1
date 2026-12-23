@@ -4,6 +4,9 @@
 .DESCRIPTION
     Always passes -insecure +sv_lan 1 and refuses to launch if CS2 is already running
     or if the sandbox points inside a Steam library folder.
+.PARAMETER DryRun
+    Runs all safety checks and prints what would be written and launched (JSON).
+    Writes nothing and starts nothing.
 #>
 [CmdletBinding()]
 param(
@@ -16,10 +19,29 @@ param(
     [ValidatePattern('^[a-z0-9_,]*\z')]
     [string]$TeamCT = '',
     [string]$SandboxDir = '',
-    [switch]$Dedicated
+    [switch]$Dedicated,
+    [ValidateSet('', 'friendgroup', 'silver', 'balanced', 'faceit10', 'pro', 'soloq')]
+    [string]$Preset = '',
+    [ValidateRange(-1, 2)]
+    [int]$Chat = -1,
+    [ValidateRange(-1, 1)]
+    [int]$Voice = -1,
+    [ValidateRange(-1, 1)]
+    [int]$AllChat = -1,
+    [ValidatePattern('^([0-9](\.[0-9]{1,3})?)?\z')]
+    [string]$AimFeel = '',
+    [ValidateSet('', 'rules', 'external')]
+    [string]$IglMode = '',
+    [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
+
+$aimFeelValue = $null
+if ($AimFeel) {
+    $aimFeelValue = [double]::Parse($AimFeel, [Globalization.CultureInfo]::InvariantCulture)
+    if ($aimFeelValue -lt 0.5 -or $aimFeelValue -gt 1.5) { throw "-AimFeel must be between 0.5 and 1.5, got $AimFeel" }
+}
 
 function Get-NormalizedPath([string]$Path) {
     $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
@@ -87,10 +109,37 @@ foreach ($required in @($exe, (Join-Path $plugin 'HumanBots.dll'), (Join-Path $p
     }
 }
 
-$lines = @("humanbots_rank `"$Rank`"")
+if ($Preset) { $lines = @("humanbots_preset `"$($Preset.ToLowerInvariant())`"") }
+else { $lines = @("humanbots_rank `"$Rank`"") }
 if ($TeamT)  { $lines += "humanbots_team_t `"$TeamT`"" }
 if ($TeamCT) { $lines += "humanbots_team_ct `"$TeamCT`"" }
+# After the preset, so explicit choices win.
+if ($Chat -ge 0)    { $lines += "humanbots_chat $Chat" }
+if ($Voice -ge 0)   { $lines += "humanbots_voice $Voice" }
+if ($AllChat -ge 0) { $lines += "humanbots_allchat $AllChat" }
+if ($null -ne $aimFeelValue) { $lines += "humanbots_aim_feel " + $aimFeelValue.ToString('0.0##', [Globalization.CultureInfo]::InvariantCulture) }
+if ($IglMode) { $lines += "humanbots_igl_mode $($IglMode.ToLowerInvariant())" }
+
+$argsList = @(
+    '-insecure',          # MANDATORY: disables VAC and prevents joining VAC-secured servers
+    '+sv_lan', '1',
+    '+sv_cheats', '1',
+    '+map', $Map,
+    '+exec', 'humanbots_autorun'
+)
+if ($Dedicated) { $argsList = @('-dedicated') + $argsList }
+
 $autorun = Join-Path $SandboxDir 'game\csgo\cfg\humanbots_autorun.cfg'
+if ($DryRun) {
+    [ordered]@{
+        dryRun    = $true
+        sandbox   = $SandboxDir
+        exe       = $exe
+        arguments = @($argsList)
+        autorun   = @($lines)
+    } | ConvertTo-Json
+    return
+}
 # Remove first: never write through a hardlink.
 if (Test-Path -LiteralPath $autorun) { Remove-Item -LiteralPath $autorun -Force }
 [IO.File]::WriteAllLines($autorun, [string[]]$lines)
@@ -108,15 +157,6 @@ foreach ($name in @('gamemode_competitive_server.cfg', 'gamemode_casual_server.c
     }
     [IO.File]::WriteAllLines($cfg, [string[]]($keep + $hook))
 }
-
-$argsList = @(
-    '-insecure',          # MANDATORY: disables VAC and prevents joining VAC-secured servers
-    '+sv_lan', '1',
-    '+sv_cheats', '1',
-    '+map', $Map,
-    '+exec', 'humanbots_autorun'
-)
-if ($Dedicated) { $argsList = @('-dedicated') + $argsList }
 
 Write-Host "Launching VAC-isolated offline sandbox: $exe $($argsList -join ' ')" -ForegroundColor Green
 Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory (Split-Path $exe)

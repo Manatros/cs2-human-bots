@@ -43,6 +43,13 @@ CS2 HumanBots interacts with CS2-Bot-Improver only at runtime through public ser
 - License: MIT
 - Use: Optional `.dem` replay parsing in `tools/demo_bench.py`.
 
+## CS2-Adjust-for-BOT-Improve (Parameter Reference)
+
+- Project: <https://github.com/yukilove193/CS2-Adjust-for-BOT-Improve>
+- Author: TobyLee (`yukilove193`)
+- License: MIT
+- Use: Reference documentation of CS2 native aim-spring and vision cvar symptom mappings (`nav_smooth_spring_yaw_rotation_speed`, `bot_max_vision_distance_override`, `nav_potentially_visible_dot_tolerance`, and KV3 aim-spring parameters) informing clean-room rank tuning in `HumanBots.CombatIntel.cs` and `tools/rank_vpk_tuner.py`.
+
 ## Trademarks & Non-Affiliation
 
 Unofficial community project. Not affiliated with, endorsed by, or approved by Valve Corporation, Counter-Strike 2, HLTV, BLAST, Leetify, Refrag, or any other named party. All trademarks and game assets belong to their respective owners and are not covered by this repository's MIT License.

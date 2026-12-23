@@ -24,7 +24,8 @@ jobs:
 
       - name: Check Python tools, shell script and personalities.json
         run: |
-          python3 -m py_compile tools/*.py
+          python3 -m py_compile tools/*.py tools/llm_igl/*.py
+          python3 tools/check_i18n.py
           python3 tools/release_notes.py --check
           bash -n installer/install_server.sh
           python3 -c "import json; d=json.load(open('src/HumanBots/personalities.json', encoding='utf-8')); assert len(d)>=15; print('Personalities JSON OK:', len(d))"
@@ -88,11 +89,14 @@ jobs:
         run: |
           ref="${GITHUB_REF_NAME//\//-}"
           stage="$RUNNER_TEMP/package"
-          mkdir -p "$stage/HumanBots" "$stage/installer"
+          mkdir -p "$stage/HumanBots" "$stage/installer" "$stage/launcher" "$stage/tools/llm_igl"
           cp dist/HumanBots/HumanBots.dll dist/HumanBots/personalities.json "$stage/HumanBots/"
           cp -r docs "$stage/docs"
           cp installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh "$stage/installer/"
-          cp README.md SECURITY_VAC.md LICENSE "$stage/"
+          cp launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json "$stage/launcher/"
+          cp tools/rank_vpk_tuner.py "$stage/tools/"
+          cp tools/llm_igl/igl_bridge.py "$stage/tools/llm_igl/"
+          cp README.md README.zh-CN.md README.ru.md README.pt-BR.md SECURITY_VAC.md LICENSE "$stage/"
           if [ -f THIRD_PARTY_NOTICES.md ]; then cp THIRD_PARTY_NOTICES.md "$stage/"; fi
           chmod +x "$stage/installer/install_server.sh"
           (cd "$stage" && find . -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
@@ -114,7 +118,10 @@ jobs:
           fi
           for entry in HumanBots/HumanBots.dll HumanBots/personalities.json \
               installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh \
-              README.md SECURITY_VAC.md LICENSE THIRD_PARTY_NOTICES.md docs/RANK_BENCHMARKS.md; do
+              launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json \
+              tools/rank_vpk_tuner.py tools/llm_igl/igl_bridge.py \
+              README.md README.zh-CN.md README.ru.md README.pt-BR.md \
+              SECURITY_VAC.md LICENSE THIRD_PARTY_NOTICES.md docs/RANK_BENCHMARKS.md; do
             if [ ! -f "$check/$entry" ]; then
               echo "::error::missing in release zip: $entry"
               exit 1
