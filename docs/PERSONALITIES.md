@@ -72,8 +72,11 @@ Append a JSON object to `personalities.json`:
 | `stubbornAnchorChance` | Probability of ignoring early contact calls and holding off-site. |
 | `knifeSprintChance` | Probability of pulling knife after freeze-time to reach timings faster. |
 | `crouchDuelScale` | Multiplier (`0–3`, default `1.0`) for rank-scaled combat crouch / duck-peeking during rifle/SMG duels. |
-| `strafeDuelScale` | Multiplier (`0–3`, default `1.0`) for rank-scaled A-D counter-strafing during burst reset pauses. |
+| `strafeDuelScale` | Multiplier (`0–3`, default `1.0`) for rank-scaled A-D counter-strafing and wide swings. |
 | `jiggleScale` | Multiplier (`0–3`, default `1.0`) for high-rank pre-contact shoulder-jiggle peeks at choke range (`520–1050u`). |
+| `fakePlayScale` | Multiplier (`0–3`, default `1.0`) for psychological micro plays (fake plant, fake defuse, fake reload, trigger discipline, smoke fade). |
+| `clutchScale` | Multiplier (`0–3`, default `1.0`) for 1vX clutch focus tightening and composure. |
+| `commChattiness` | Multiplier (`0–3`, default `1.0`) for realistic team callout frequency (higher for IGLs, lower for silent lurkers). |
 
 Existing fields remain valid: `skillDelta`, `reactionDelta`, `focusScale`, `aggressionDelta`, `teamworkDelta`, `ecoDisciplineDelta`, `ignoresTeamCalls`, `prefersAwp`, `prefersSmgs`, `prefersKits`, rank weights, and team weapon lists.
 
@@ -88,7 +91,7 @@ Personality fields do not guarantee identical decisions. The runtime combines th
 - Post-plant saving is controlled by `saveBias`.
 - Weapon drops use `dropBias` and virtual team inventory rules for rifles.
 - Fun strats are occasional for human tiers and remain `0%` for `pro`.
-- Teamchat is available only when `humanbots_chat 1` is set; no chat output is generated when it is `0`.
+- Teamchat is controlled via `humanbots_chat 0|1|2`, native CS2 agent radio voicelines via `humanbots_voice 0|1`, and rare matchmaking all-chat via `humanbots_allchat 0|1`.
 
 ## Simulating Mixed-Rank Friend 5-Stacks
 

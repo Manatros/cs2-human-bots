@@ -8,6 +8,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.15, "dropBias": 0.35, "burstScale": 1.15,
     "smokePushChance": 0.50, "overRotateChance": 0.25, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.92,
     "crouchDuelScale": 0.90, "strafeDuelScale": 1.30, "jiggleScale": 1.30,
+    "fakePlayScale": 0.80, "clutchScale": 0.85, "commChattiness": 1.15,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "mp9"], "tWeaponPref": ["ak47", "galilar", "mac10"]
   },
   {
@@ -19,6 +20,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.25, "dropBias": 0.50, "burstScale": 1.00,
     "smokePushChance": 0.35, "overRotateChance": 0.22, "stubbornAnchorChance": 0.06, "knifeSprintChance": 0.88,
     "crouchDuelScale": 1.00, "strafeDuelScale": 1.10, "jiggleScale": 1.10,
+    "fakePlayScale": 1.00, "clutchScale": 1.00, "commChattiness": 1.05,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar", "mac10"]
   },
   {
@@ -30,6 +32,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.60, "burstScale": 0.95,
     "smokePushChance": 0.20, "overRotateChance": 0.15, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.82,
     "crouchDuelScale": 1.05, "strafeDuelScale": 0.95, "jiggleScale": 1.15,
+    "fakePlayScale": 1.15, "clutchScale": 1.15, "commChattiness": 1.00,
     "ctWeaponPref": ["m4a1_silencer", "aug", "famas"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -41,6 +44,7 @@
     "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.30, "burstScale": 1.00,
     "smokePushChance": 0.30, "overRotateChance": 0.22, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.85,
     "crouchDuelScale": 0.80, "strafeDuelScale": 1.15, "jiggleScale": 1.20,
+    "fakePlayScale": 0.90, "clutchScale": 1.10, "commChattiness": 1.05,
     "ctWeaponPref": ["awp", "m4a1_silencer", "m4a1", "ssg08"], "tWeaponPref": ["awp", "ak47", "galilar", "ssg08"]
   },
   {
@@ -52,6 +56,7 @@
     "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.60, "dropBias": 0.40, "burstScale": 1.00,
     "smokePushChance": 0.18, "overRotateChance": 0.18, "stubbornAnchorChance": 0.10, "knifeSprintChance": 0.82,
     "crouchDuelScale": 0.80, "strafeDuelScale": 0.90, "jiggleScale": 0.90,
+    "fakePlayScale": 1.05, "clutchScale": 1.15, "commChattiness": 0.95,
     "ctWeaponPref": ["awp", "m4a1_silencer", "ssg08"], "tWeaponPref": ["awp", "ak47", "ssg08"]
   },
   {
@@ -63,6 +68,7 @@
     "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.75, "dropBias": 0.40, "burstScale": 1.00,
     "smokePushChance": 0.08, "overRotateChance": 0.08, "stubbornAnchorChance": 0.18, "knifeSprintChance": 0.75,
     "crouchDuelScale": 0.75, "strafeDuelScale": 0.65, "jiggleScale": 0.60,
+    "fakePlayScale": 1.15, "clutchScale": 1.20, "commChattiness": 0.80,
     "ctWeaponPref": ["awp", "aug", "m4a1_silencer"], "tWeaponPref": ["awp", "ak47"]
   },
   {
@@ -74,6 +80,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.20, "dropBias": 0.40, "burstScale": 1.10,
     "smokePushChance": 0.42, "overRotateChance": 0.22, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.90,
     "crouchDuelScale": 0.95, "strafeDuelScale": 1.35, "jiggleScale": 1.25,
+    "fakePlayScale": 1.15, "clutchScale": 1.25, "commChattiness": 1.05,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "aug"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -85,6 +92,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.55, "burstScale": 1.00,
     "smokePushChance": 0.28, "overRotateChance": 0.22, "stubbornAnchorChance": 0.06, "knifeSprintChance": 0.86,
     "crouchDuelScale": 1.00, "strafeDuelScale": 1.00, "jiggleScale": 1.00,
+    "fakePlayScale": 1.00, "clutchScale": 1.00, "commChattiness": 1.00,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -96,6 +104,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.65, "burstScale": 0.90,
     "smokePushChance": 0.15, "overRotateChance": 0.15, "stubbornAnchorChance": 0.10, "knifeSprintChance": 0.84,
     "crouchDuelScale": 1.10, "strafeDuelScale": 0.95, "jiggleScale": 0.85,
+    "fakePlayScale": 1.35, "clutchScale": 1.45, "commChattiness": 1.05,
     "ctWeaponPref": ["m4a1_silencer", "aug", "m4a1"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -107,6 +116,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.30, "dropBias": 0.30, "burstScale": 1.05,
     "smokePushChance": 0.45, "overRotateChance": 0.15, "stubbornAnchorChance": 0.35, "knifeSprintChance": 0.80,
     "crouchDuelScale": 0.90, "strafeDuelScale": 1.10, "jiggleScale": 1.10,
+    "fakePlayScale": 1.25, "clutchScale": 1.15, "commChattiness": 0.85,
     "ctWeaponPref": ["m4a1_silencer", "mp9", "famas"], "tWeaponPref": ["ak47", "mac10", "galilar"]
   },
   {
@@ -118,6 +128,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.45, "dropBias": 0.35, "burstScale": 0.95,
     "smokePushChance": 0.22, "overRotateChance": 0.10, "stubbornAnchorChance": 0.40, "knifeSprintChance": 0.72,
     "crouchDuelScale": 0.95, "strafeDuelScale": 0.95, "jiggleScale": 0.90,
+    "fakePlayScale": 1.40, "clutchScale": 1.30, "commChattiness": 0.75,
     "ctWeaponPref": ["m4a1_silencer", "m4a1"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -129,6 +140,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.65, "dropBias": 0.35, "burstScale": 0.90,
     "smokePushChance": 0.08, "overRotateChance": 0.06, "stubbornAnchorChance": 0.50, "knifeSprintChance": 0.65,
     "crouchDuelScale": 1.05, "strafeDuelScale": 0.80, "jiggleScale": 0.70,
+    "fakePlayScale": 1.50, "clutchScale": 1.50, "commChattiness": 0.65,
     "ctWeaponPref": ["m4a1_silencer", "aug"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -140,6 +152,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 4, "saveBias": 0.15, "dropBias": 0.35, "burstScale": 1.20,
     "smokePushChance": 0.50, "overRotateChance": 0.32, "stubbornAnchorChance": 0.08, "knifeSprintChance": 0.90,
     "crouchDuelScale": 1.20, "strafeDuelScale": 1.05, "jiggleScale": 1.15,
+    "fakePlayScale": 0.85, "clutchScale": 0.80, "commChattiness": 1.20,
     "ctWeaponPref": ["mp9", "p90", "m4a1", "famas"], "tWeaponPref": ["p90", "mac10", "ak47", "galilar"]
   },
   {
@@ -151,6 +164,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.35, "dropBias": 0.80, "burstScale": 0.95,
     "smokePushChance": 0.25, "overRotateChance": 0.25, "stubbornAnchorChance": 0.04, "knifeSprintChance": 0.86,
     "crouchDuelScale": 1.00, "strafeDuelScale": 0.90, "jiggleScale": 0.90,
+    "fakePlayScale": 1.10, "clutchScale": 1.10, "commChattiness": 1.25,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "famas"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -162,6 +176,7 @@
     "temperament": "team", "maxPerTeam": 2, "tiltAfterLosses": 0, "saveBias": 0.40, "dropBias": 0.70, "burstScale": 0.95,
     "smokePushChance": 0.12, "overRotateChance": 0.04, "stubbornAnchorChance": 0.12, "knifeSprintChance": 0.80,
     "crouchDuelScale": 0.75, "strafeDuelScale": 0.70, "jiggleScale": 0.60,
+    "fakePlayScale": 1.25, "clutchScale": 1.35, "commChattiness": 1.15,
     "ctWeaponPref": ["aug", "m4a1", "m4a1_silencer"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -173,6 +188,7 @@
     "temperament": "solo", "maxPerTeam": 1, "tiltAfterLosses": 3, "saveBias": 0.15, "dropBias": 0.05, "burstScale": 1.20,
     "smokePushChance": 0.60, "overRotateChance": 0.18, "stubbornAnchorChance": 0.55, "knifeSprintChance": 0.94,
     "crouchDuelScale": 1.15, "strafeDuelScale": 1.20, "jiggleScale": 1.20,
+    "fakePlayScale": 1.10, "clutchScale": 1.05, "commChattiness": 1.10,
     "forceWeaponPref": ["ak47", "ssg08", "deagle"], "ctForceWeaponPref": ["m4a1_silencer", "ssg08", "deagle"],
     "ctWeaponPref": ["m4a1_silencer", "ssg08", "deagle"], "tWeaponPref": ["ak47", "ssg08", "deagle"]
   },
@@ -185,6 +201,7 @@
     "temperament": "baiter", "maxPerTeam": 1, "tiltAfterLosses": 4, "saveBias": 0.85, "dropBias": 0.05, "burstScale": 0.95,
     "smokePushChance": 0.06, "overRotateChance": 0.10, "stubbornAnchorChance": 0.60, "knifeSprintChance": 0.70,
     "crouchDuelScale": 1.05, "strafeDuelScale": 0.80, "jiggleScale": 0.70,
+    "fakePlayScale": 1.30, "clutchScale": 1.25, "commChattiness": 0.70,
     "ctWeaponPref": ["m4a1_silencer", "aug"], "tWeaponPref": ["ak47", "galilar"]
   },
   {
@@ -196,6 +213,7 @@
     "temperament": "tilt", "maxPerTeam": 1, "tiltAfterLosses": 2, "saveBias": 0.05, "dropBias": 0.10, "burstScale": 1.35,
     "smokePushChance": 0.65, "overRotateChance": 0.30, "stubbornAnchorChance": 0.25, "knifeSprintChance": 0.95,
     "crouchDuelScale": 1.30, "strafeDuelScale": 0.55, "jiggleScale": 0.80,
+    "fakePlayScale": 0.45, "clutchScale": 0.65, "commChattiness": 1.35,
     "forceWeaponPref": ["p90", "mp9", "mac10", "deagle"],
     "ctWeaponPref": ["p90", "mp9", "famas", "m4a1"], "tWeaponPref": ["p90", "mac10", "galilar", "ak47"]
   },
@@ -208,6 +226,7 @@
     "temperament": "team", "maxPerTeam": 1, "tiltAfterLosses": 0, "saveBias": 0.50, "dropBias": 0.90, "burstScale": 0.95,
     "smokePushChance": 0.20, "overRotateChance": 0.10, "stubbornAnchorChance": 0.04, "knifeSprintChance": 0.86,
     "crouchDuelScale": 0.95, "strafeDuelScale": 0.95, "jiggleScale": 1.00,
+    "fakePlayScale": 1.35, "clutchScale": 1.35, "commChattiness": 1.60,
     "ctWeaponPref": ["m4a1_silencer", "m4a1", "aug"], "tWeaponPref": ["ak47", "galilar"]
   }
 ]

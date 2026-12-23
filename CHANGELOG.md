@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows semantic-style versioning for releases.
 
+## [1.2.0] - 2026-12-23
+
+### Added
+- Expanded UCB1-learned macro strats: T-side `Fake_Hit`, `Lurk_Split`, `Late_Exec`, and Hero AK eco buys; CT-side `Gamble_Stack`, `Anti_Eco_Long`, and `Double_Aggro`.
+- Executable psychological & micro plays: **fake planting** (baiting CT peeks), **fake defusing** with C4-clock-aware **stick-defuse** cutoff, **fake reloading**, **trigger discipline** holds, **wide swings**, **smoke-fade edge plays**, **anti-flash cover tucks**, and **one-and-done post-kill repositions**.
+- Automatic **1vX clutch system** with focus tightening, clock-aware T post-plant pacing, pro-formula death handoff callouts using live map place names (`LastPlaceName`), and **clutch radio silence** for dead teammates.
+- Native CS2 agent radio voicelines (`sas.*` / `phoenix.*` via `EmitSound` to teammates only) toggled by `humanbots_voice 0|1`.
+- Expanded realistic CS matchmaking callouts & reactions (`humanbots_chat 0|1|2`, `humanbots_allchat 0|1`) plus optional JSON personality fields `fakePlayScale`, `clutchScale`, and `commChattiness`.
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

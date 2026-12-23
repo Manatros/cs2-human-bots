@@ -37,19 +37,22 @@ Valve's stock CS2 bots play passively and use no coordinated utility. Uncalibrat
 - **Mixed-Rank 5-Stack Friend Simulation:** Mix completely different ranks inside the same team (e.g., `humanbots_team_t p5k,p10k,p15k,p20k,p25k`) to simulate a real friend group spanning multiple skill brackets.
 - **Dedicated Server & Custom Map Playtesting Ready:** Works seamlessly on private practice servers, Linux/Windows dedicated servers, and custom Workshop maps (including an automated grenade lineup evaluator/trainer).
 
-## v1.1 Human Micro-Decisions
+## v1.2 Macro Strats, Micro Plays, Clutches & Realistic Comms
 
-- Ranks affect aim and utility, while personality fields affect whether a bot makes a believable human choice.
-- Knife sprinting and timing vary naturally; some bots sprint early, others wait or stop before exposure.
-- Smoke decisions use a timed hold: the bot waits for support or spacing, but cancels immediately on damage or close enemy contact.
-- Rotations include both useful over-rotation and stubborn anchor mistakes instead of one scripted team response.
-- Push aborts trigger on 2 clustered T deaths within 14s.
-- Spray pacing varies with rank and personality: burst/tap pacing applies beyond point-blank (`> 420u`), paired with rank-scaled combat movement — **duck-peeking / combat crouch** during duels, **A-D counter-strafing** during burst reset pauses, and **high-rank pre-contact shoulder-jiggles** (`520–1050u`).
-- Post-plant saves are personality and rank dependent rather than a single universal survival rule.
-- Virtual team weapon drops let teammates share rifles when the economy and role fit.
-- Mixed-rank 5-stacks remain persistent across halftime.
-- Fun strats use only small, realistic chances and are disabled for `pro` (`0% fun-strat weight`).
-- Optional subtle teamchat is controlled with `humanbots_chat 0|1` (enabled by default, rate-limited to max 1 line per bot every 3 rounds).
+- **Expanded Macro Strats (UCB1 Bandit Learned):**
+  - **T-Side (8 strats):** `Default`, `Fast_Exec`, `Slow_Contact`, `Split_Mid`, `Aggro_Rush`, plus **`Fake_Hit`** (1–2 decoys sell early noise before main pack pivots to the open site), **`Lurk_Split`** (4-1 split with dedicated off-site flank lurker), **`Late_Exec`** (patient utility drain followed by a synchronized late-round execute), and **Hero AK** eco buys.
+  - **CT-Side (7 strats):** `Standard_Hold`, `Passive_Retake`, `Aggro_Info`, `Heavy_Anchor`, plus **`Gamble_Stack`** (high-teamwork low-rotate stack, boosted on CT ecos), **`Anti_Eco_Long`** (disciplined long-range anti-eco hold), and **`Double_Aggro`** (coordinated 2-man early info push).
+- **Executable Micro & Psychological Plays (Rank- & Personality-Scaled):**
+  - **Fake Plant (Bait Peek):** Initiates C4 plant beep, cancels onto primary weapon, and holds the angle for baited CT swings (never fakes with `< 14s` left).
+  - **Fake Defuse & Stick Logic:** Taps defuse sound then holds angle for T swings, automatically switching to **sticking the defuse** once the C4 timer approaches the 5s/10s kit threshold.
+  - **Fake Reload (Sound Bait):** Plays reload click with `>= 6` bullets left, quick-switches to cancel, and holds for greedy peeks.
+  - **Trigger Discipline:** Lurkers and post-plant Ts briefly hold fire to let enemies pass or burn clock (cancels instantly if shot).
+  - **Combat Movement & Utility Craft:** Duck-peeking (`IN_DUCK`), A-D counter-strafing between bursts, shoulder-jiggles, **wide swings** for aggressive riflers/entries, **smoke-fade edge plays**, **anti-flash cover tucks**, and **one-and-done post-kill repositions**.
+- **1vX Clutch System & Radio Silence:** Detects 1v1–1v5 clutches, tightens clutch focus/pacing (T post-plant plays clock), delivers ONE final pro-formula info callout (`[place] + [HP/lit] + [weapon]`), then enforces **clutch radio silence** for dead teammates (with rare low-rank ego backseat slips).
+- **Realistic Comms + Native CS2 Agent Voicelines:**
+  - Bots call out macro plans, role plays, fakes, flashes, saves, weapon drops (`ty` replies), and pro-formula death info using live map place names (`LastPlaceName`) plus authentic CS match phrasing (`ns`, `nt`, `wp`, `gh`, `glhf`, `gg`).
+  - Paired with verified native CS2 agent radio voicelines (`sas.*` for CT, `phoenix.*` for T from `pak01_dir.vpk` via `EmitSound` to teammates only — zero custom sound downloads required).
+  - Controlled via `humanbots_chat 0|1|2`, `humanbots_voice 0|1`, and `humanbots_allchat 0|1`.
 
 ---
 
@@ -103,8 +106,9 @@ humanbots_rank off                               # Disable HumanBots overrides
 # Simulate mixed-rank 5-stack friend lobbies:
 humanbots_team_t p5k,p10k,p15k,p20k,p25k         # Mixed T-side friend stack
 humanbots_team_ct c_s2,c_gn2,c_mg1,c_dmg,pro     # Mixed CT-side stack
-humanbots_chat 1                                   # Enable optional subtle teamchat
-humanbots_chat 0                                   # Disable optional subtle teamchat
+humanbots_chat 1                                   # Team callouts: 0 = off, 1 = paced (default), 2 = verbose
+humanbots_voice 1                                  # Native CS2 radio voicelines for teammates: 0 = off, 1 = on
+humanbots_allchat 1                                # Rare realistic all-chat (glhf, ns, gh, gg): 0 = off, 1 = on
 
 # Inspect or override individual bots:
 humanbots_slot 2 p20k awper_aggro                # Slot 2 -> 20k Aggressive AWPer (flick playmaking sniper)
