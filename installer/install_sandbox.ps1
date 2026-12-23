@@ -220,6 +220,7 @@ $checks = [ordered]@{
     'Bot-Improver (BotControllerApi)' = 'addons\counterstrikesharp\shared\BotControllerApi\BotControllerApi.dll'
     'HumanBots.dll'                   = 'addons\counterstrikesharp\plugins\HumanBots\HumanBots.dll'
     'personalities.json'              = 'addons\counterstrikesharp\plugins\HumanBots\personalities.json'
+    'translations'                    = 'addons\counterstrikesharp\plugins\HumanBots\translations\de.json'
 }
 $missing = 0
 foreach ($name in $checks.Keys) {

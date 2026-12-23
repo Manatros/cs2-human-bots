@@ -577,7 +577,8 @@ function Get-LaunchArguments {
         '-Voice', $ui.CmbVoice.SelectedItem.Tag,
         '-AllChat', $ui.CmbAllChat.SelectedItem.Tag,
         '-AimFeel', $ui.SldAim.Value.ToString('0.00', [Globalization.CultureInfo]::InvariantCulture),
-        '-IglMode', $ui.CmbIgl.SelectedItem.Tag)
+        '-IglMode', $ui.CmbIgl.SelectedItem.Tag,
+        '-Lang', $(switch ($script:current) { 'zh' { 'zh-CN' } 'pt' { 'pt-BR' } default { $script:current } }))
     return $result
 }
 

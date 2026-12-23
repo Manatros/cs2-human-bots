@@ -269,7 +269,7 @@ internal sealed class TeamBuy
 public sealed partial class HumanBotsPlugin : BasePlugin
 {
     public override string ModuleName => "HumanBots";
-    public override string ModuleVersion => "1.3.0";
+    public override string ModuleVersion => "1.4.0";
     public override string ModuleAuthor => "Manatros";
     public override string ModuleDescription => "Human-calibrated ranked CS2 bots (Premier 5k-25k, Comp S2-GE, Pro) with 19 extensible JSON personalities, macro/micro/clutch strats, realistic team callouts and per-round bandit learning.";
 
@@ -456,6 +456,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     public override void Load(bool hotReload)
     {
         LoadPersonalities();
+        LoadTranslations();
         LoadState();
         RegisterEventHandler<EventRoundStart>(OnRoundStart);
         RegisterEventHandler<EventRoundFreezeEnd>(OnRoundFreezeEnd);
@@ -559,10 +560,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     // Commands
     // ==================================================================
 
-    private static bool IsAuthorized(CCSPlayerController? caller, CommandInfo cmd)
+    private bool IsAuthorized(CCSPlayerController? caller, CommandInfo cmd)
     {
         if (HasConfigRights(caller)) return true;
-        cmd.ReplyToCommand("[HumanBots] server console, @css/root admin, or offline LAN host only");
+        Answer(cmd, "[HumanBots] server console, @css/root admin, or offline LAN host only");
         return false;
     }
 
@@ -578,7 +579,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdRank(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) SetGlobalRank(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) SetGlobalRank(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void SetGlobalRank(string? value, Action<string> reply)
@@ -638,20 +639,20 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (cmd.ArgCount < 2)
         {
             var cur = isCt ? _teamCtRanks : _teamTRanks;
-            cmd.ReplyToCommand($"[HumanBots] {side} stack: {(cur == null ? "default" : string.Join(",", cur))}");
+            Answer(cmd, $"[HumanBots] {side} stack: {(cur == null ? "default" : string.Join(",", cur))}");
             return;
         }
         var parts = cmd.GetArg(1).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length == 0)
         {
-            cmd.ReplyToCommand($"[HumanBots] empty {side} stack, expected e.g. p5k,p10k,p15k,p20k,p25k");
+            Answer(cmd, $"[HumanBots] empty {side} stack, expected e.g. p5k,p10k,p15k,p20k,p25k");
             return;
         }
         foreach (var p in parts)
         {
             if (!Ranks.ContainsKey(p))
             {
-                cmd.ReplyToCommand($"[HumanBots] unknown rank '{p}' in stack");
+                Answer(cmd, $"[HumanBots] unknown rank '{p}' in stack");
                 return;
             }
         }
@@ -659,7 +660,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (isCt) { _teamCtRanks = parts; _ctStackDirty = true; }
         else { _teamTRanks = parts; _tStackDirty = true; }
         _defaultRank ??= Ranks["p15k"];
-        cmd.ReplyToCommand($"[HumanBots] {side} mixed stack set: {string.Join(", ", parts)} (kept through halftime)");
+        Answer(cmd, $"[HumanBots] {side} mixed stack set: {string.Join(", ", parts)} (kept through halftime)");
     }
 
     [ConsoleCommand("humanbots_slot", "Configure one bot slot: humanbots_slot <slot> <rank> [personality_id]")]
@@ -669,11 +670,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (!IsAuthorized(caller, cmd)) return;
         if (cmd.ArgCount < 3 || !int.TryParse(cmd.GetArg(1), out int slot) || slot is < 0 or > 63)
         {
-            cmd.ReplyToCommand("Usage: humanbots_slot <slot 0-63> <rank> [personality_id]");
+            Answer(cmd, "Usage: humanbots_slot <slot 0-63> <rank> [personality_id]");
             return;
         }
         var rk = cmd.GetArg(2).Trim();
-        if (!Ranks.TryGetValue(rk, out var spec)) { cmd.ReplyToCommand($"[HumanBots] unknown rank '{rk}'"); return; }
+        if (!Ranks.TryGetValue(rk, out var spec)) { Answer(cmd, $"[HumanBots] unknown rank '{rk}'"); return; }
 
         _identities.TryGetValue(slot, out var old);
         PersonalitySpec pers;
@@ -682,7 +683,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             var wanted = cmd.GetArg(3).Trim();
             if (!_byId.TryGetValue(wanted, out var found))
             {
-                cmd.ReplyToCommand($"[HumanBots] WARNING unknown personality '{wanted}', slot {slot} not changed. See humanbots_personalities.");
+                Answer(cmd, $"[HumanBots] WARNING unknown personality '{wanted}', slot {slot} not changed. See humanbots_personalities.");
                 return;
             }
             pers = found;
@@ -702,14 +703,14 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             LastChatRound = old?.LastChatRound ?? -99,
             Pinned = true
         };
-        cmd.ReplyToCommand($"[HumanBots] slot {slot} -> rank={spec.Id}, personality={pers.Id} ({pers.Name}), applies from next round");
+        Answer(cmd, $"[HumanBots] slot {slot} -> rank={spec.Id}, personality={pers.Id} ({pers.Name}), applies from next round");
     }
 
     [ConsoleCommand("humanbots_chat", "Realistic team-only bot callouts: humanbots_chat 0 (off) | 1 (paced) | 2 (verbose)")]
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdChat(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) SetChatLevel(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) SetChatLevel(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void SetChatLevel(string? value, Action<string> reply)
@@ -727,7 +728,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdVoice(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) SetVoice(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) SetVoice(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void SetVoice(string? value, Action<string> reply)
@@ -745,7 +746,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdAllChat(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) SetAllChat(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) SetAllChat(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void SetAllChat(string? value, Action<string> reply)
@@ -763,13 +764,13 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     public void CmdPersonalities(CCSPlayerController? caller, CommandInfo cmd)
     {
         foreach (var p in _personalities)
-            cmd.ReplyToCommand($"  {p.Id,-18} | {p.Role,-7} | {p.Style,-10} | {p.Temperament,-6} | {p.Name} (skill{p.SkillDelta:+0;-0;0}, agg{p.AggressionDelta:+0;-0;0}, tw{p.TeamworkDelta:+0;-0;0})");
+            Answer(cmd, $"  {p.Id,-18} | {p.Role,-7} | {p.Style,-10} | {p.Temperament,-6} | {p.Name} (skill{p.SkillDelta:+0;-0;0}, agg{p.AggressionDelta:+0;-0;0}, tw{p.TeamworkDelta:+0;-0;0})");
     }
 
     [ConsoleCommand("humanbots_roster", "Print active bot ranks, personalities and match form")]
     public void CmdRoster(CCSPlayerController? caller, CommandInfo cmd)
     {
-        foreach (var line in RosterLines()) cmd.ReplyToCommand(line);
+        foreach (var line in RosterLines()) Answer(cmd, line);
     }
 
     private IEnumerable<string> RosterLines()
@@ -3399,7 +3400,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
-    private bool AllChat(CCSPlayerController bot, string message, bool force = false)
+    private bool AllChat(CCSPlayerController bot, string message, bool force = false, IReadOnlyDictionary<string, string>? tokens = null)
     {
         if (!_allChatEnabled || string.IsNullOrWhiteSpace(message) || !bot.IsValid) return false;
         if (!force && _roundNo - _lastAllChatRound < 2) return false;
@@ -3407,9 +3408,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         foreach (var p in Utilities.GetPlayers())
         {
             if (p == null || !p.IsValid || p.IsBot || p.IsHLTV) continue;
-            p.PrintToChat($" {ChatColors.Default}{bot.PlayerName}: {message}");
+            p.PrintToChat($" {ChatColors.Default}{bot.PlayerName}: {Localize(p, message, tokens)}");
         }
-        Log($"allchat [{bot.Team}] {bot.PlayerName}: {message}");
+        Log($"allchat [{bot.Team}] {bot.PlayerName}: {English(message, tokens)}");
         return true;
     }
 
@@ -3526,7 +3527,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         return ecoPrefix + plan;
     }
 
-    private bool TeamChat(CCSPlayerController bot, string message, ChatPriority priority = ChatPriority.Normal, bool allowInClutch = false, VoiceCue cue = VoiceCue.None)
+    private bool TeamChat(CCSPlayerController bot, string message, ChatPriority priority = ChatPriority.Normal, bool allowInClutch = false, VoiceCue cue = VoiceCue.None, IReadOnlyDictionary<string, string>? tokens = null)
     {
         if (string.IsNullOrWhiteSpace(message) || !bot.IsValid || !_identities.TryGetValue(bot.Slot, out var id))
             return false;
@@ -3574,10 +3575,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         foreach (var p in Utilities.GetPlayers())
         {
             if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Team != bot.Team) continue;
-            p.PrintToChat($" {ChatColors.Grey}(team) {ChatColors.Default}{bot.PlayerName}: {message}");
+            p.PrintToChat($" {ChatColors.Grey}(team) {ChatColors.Default}{bot.PlayerName}: {Localize(p, message, tokens)}");
         }
         if (cue != VoiceCue.None) PlayTeamVoice(bot, cue, allowInClutch);
-        Log($"chat [{bot.Team}] {bot.PlayerName}: {message}");
+        Log($"chat [{bot.Team}] {bot.PlayerName}: {English(message, tokens)}");
         return true;
     }
 

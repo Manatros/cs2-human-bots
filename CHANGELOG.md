@@ -7,6 +7,21 @@ and this project follows semantic-style versioning for releases.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-23
+
+### Added
+- Bot chat and command replies in 16 more languages: German, Spanish, French, Italian, Brazilian Portuguese, Russian, Ukrainian, Polish, Czech, Turkish, Simplified Chinese, Arabic, Japanese, Korean, Indonesian, and Vietnamese (`src/HumanBots/translations/`).
+- `humanbots_lang auto|<code>` and `!botlang`. `auto` follows each player's CounterStrikeSharp language, so players on one server can read different languages. A fixed code applies to everybody.
+- `installer/launch_offline.ps1 -Lang`. The Windows launcher passes its own language to the match.
+- `tools/check_i18n.py` also checks that all chat translations have the same lines and placeholders.
+
+### Changed
+- The plugin folder now has a `translations` folder. Copy it together with `HumanBots.dll` when you update by hand.
+
+### Known limits
+- Common slang (`ns`, `nt`, `gg`), map place names, usage hints, and server logs stay English.
+- The translations were not checked by native speakers. Console replies were seen on a live server in German and Arabic; the chat of a human player in a live match was not tested yet. Corrections are welcome.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

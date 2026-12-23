@@ -64,6 +64,7 @@ Known limits of this version are listed in the [changelog](CHANGELOG.md).
   - Bots call out macro plans, role plays, fakes, flashes, saves, weapon drops (`ty` replies), and pro-formula death info using live map place names (`LastPlaceName`) plus authentic CS match phrasing (`ns`, `nt`, `wp`, `gh`, `glhf`, `gg`).
   - Paired with verified native CS2 agent radio voicelines (`sas.*` for CT, `phoenix.*` for T from `pak01_dir.vpk` via `EmitSound` to teammates only — zero custom sound downloads required).
   - Controlled via `humanbots_chat 0|1|2`, `humanbots_voice 0|1`, and `humanbots_allchat 0|1`.
+  - Bot chat and command replies in 17 languages. `humanbots_lang auto` follows each player's CounterStrikeSharp language (`!lang de`), a fixed code applies to everybody.
 
 ---
 
@@ -120,6 +121,7 @@ humanbots_team_ct c_s2,c_gn2,c_mg1,c_dmg,pro     # Mixed CT-side stack
 humanbots_chat 1                                   # Team callouts: 0 = off, 1 = paced (default), 2 = verbose
 humanbots_voice 1                                  # Native CS2 radio voicelines for teammates: 0 = off, 1 = on
 humanbots_allchat 1                                # Rare realistic all-chat (glhf, ns, gh, gg): 0 = off, 1 = on
+humanbots_lang auto                                # Language of bot chat and replies: auto, en, de, es, fr, ru, zh-CN, ...
 
 # Inspect or override individual bots:
 humanbots_slot 2 p20k awper_aggro                # Slot 2 -> 20k Aggressive AWPer (flick playmaking sniper)

@@ -8,7 +8,7 @@ Run **`launcher\Launch-HumanBots.bat`** (uses native Windows WPF — no Python, 
 
 ### Simple Mode (Default Tab)
 - **VAC-Safe Status Bar:** Automatically verifies that your real Steam CS2 directory has no `addons/` folder and an unmodified `gameinfo.gi`, that your isolated hardlink sandbox is intact, and that no other `cs2.exe` is running.
-- **Language Switcher:** Switch UI labels live between 17 languages. The launcher starts in your Windows language when it is available. Languages beyond English, 简体中文, Русский, and Português are stored in `launcher/translations.json`.
+- **Language Switcher:** Switch UI labels live between 17 languages. The launcher starts in your Windows language when it is available. Languages beyond English, 简体中文, Русский, and Português are stored in `launcher/translations.json`. The selected language is also used for bot chat and command replies in the match.
 - **Map Selector:** Includes all Active Duty maps and automatically detects custom `.vpk` maps installed in your sandbox.
 - **One-Click Presets:**
   - **Match My Rank:** Pick any single Premier (`p5k`–`p25k`), Competitive (`c_s2`–`c_ge`), or `pro` tier.
@@ -47,4 +47,5 @@ Inside a match, press **Y** (all chat) or **U** (team chat):
 - `!preset friendgroup` — Apply a one-word preset (`friendgroup`, `silver`, `balanced`, `faceit10`, `pro`, `soloq`).
 - `!aimfeel 0.85` — Make bot aim/turn speed softer (`0.5`–`1.5`, default `1.0`).
 - `!chat 0|1|2`, `!voice 0|1`, `!allchat 0|1` — Toggle comms live.
+- `!botlang de` — Language of bot chat and replies for everybody. `!botlang auto` follows each player's own language (`!lang de`).
 - `!roster` — Print active bot ranks, personalities, and match form.

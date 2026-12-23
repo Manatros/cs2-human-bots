@@ -50,7 +50,7 @@ public sealed partial class HumanBotsPlugin
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdPreset(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) ApplyPreset(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) ApplyPreset(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void ApplyPreset(string? name, Action<string> reply)
@@ -533,10 +533,10 @@ public sealed partial class HumanBotsPlugin
     // Input: chat, pings, radio
     // ==================================================================
 
-    private static void Tell(CCSPlayerController? player, string message)
+    private void Tell(CCSPlayerController? player, string message)
     {
         if (player == null) { Log(message); return; }
-        if (player.IsValid) player.PrintToChat($" {ChatColors.Green}[HumanBots]{ChatColors.Default} {message}");
+        if (player.IsValid) player.PrintToChat($" {ChatColors.Green}[HumanBots]{ChatColors.Default} {Localize(player, message)}");
     }
 
     private static bool IsLivingHuman(CCSPlayerController? p) =>
@@ -577,7 +577,7 @@ public sealed partial class HumanBotsPlugin
             case "roster":
                 foreach (var line in RosterLines()) Tell(player, line);
                 return true;
-            case "rank" or "preset" or "aimfeel" or "chat" or "voice" or "allchat":
+            case "rank" or "preset" or "aimfeel" or "chat" or "voice" or "allchat" or "botlang":
                 if (!HasConfigRights(player))
                 {
                     Reply($"!{name}: @css/root admin or offline LAN host only");
@@ -590,6 +590,7 @@ public sealed partial class HumanBotsPlugin
                     case "aimfeel": SetAimFeel(arg, Reply); break;
                     case "chat": SetChatLevel(arg, Reply); break;
                     case "voice": SetVoice(arg, Reply); break;
+                    case "botlang": SetLanguage(arg, Reply); break;
                     default: SetAllChat(arg, Reply); break;
                 }
                 return true;
@@ -624,12 +625,12 @@ public sealed partial class HumanBotsPlugin
         };
     }
 
-    private static void PrintHelp(CCSPlayerController? player)
+    private void PrintHelp(CCSPlayerController? player)
     {
         Tell(player, "orders: !a !b !mid | !fake a|b | !split a|b | !eco !force !save | !drop | !auto (also pings and radio)");
         Tell(player, $"match (host/admin): !preset {string.Join("|", Presets.Keys)} | !rank <id|off>");
         Tell(player, "match (host/admin): !aimfeel 0.5..1.5 | !chat 0|1|2 | !voice 0|1 | !allchat 0|1");
-        Tell(player, "info: !roster | !bots");
+        Tell(player, "info: !roster | !bots | !botlang <auto|code>");
     }
 
     private HookResult OnPlayerPing(EventPlayerPing e, GameEventInfo info)
@@ -723,12 +724,12 @@ public sealed partial class HumanBotsPlugin
         if (cmd.ArgCount >= 2)
         {
             var arg = cmd.GetArg(1).Trim().ToLowerInvariant();
-            if (arg is not ("rules" or "external")) { cmd.ReplyToCommand("Usage: humanbots_igl_mode rules|external"); return; }
+            if (arg is not ("rules" or "external")) { Answer(cmd, "Usage: humanbots_igl_mode rules|external"); return; }
             _iglExternal = arg == "external";
             if (!_iglExternal) StopIglPolling();
             else if (IsEnabled && _round.Count > 0) PublishIglState(_roundLiveAt > 0f ? "live" : "freeze");
         }
-        cmd.ReplyToCommand($"[HumanBots] igl_mode={(_iglExternal ? "external" : "rules")}");
+        Answer(cmd, $"[HumanBots] igl_mode={(_iglExternal ? "external" : "rules")}");
     }
 
     private void StopIglPolling()

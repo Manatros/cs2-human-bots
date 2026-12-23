@@ -367,11 +367,11 @@ public sealed partial class HumanBotsPlugin
     {
         if (!IsAuthorized(caller, cmd)) return;
         ResolveApi();
-        cmd.ReplyToCommand($"[HumanBots] BotController API v{ReadApiVersion()} | {Optional.Describe()}");
+        Answer(cmd, $"[HumanBots] BotController API v{ReadApiVersion()} | {Optional.Describe()}");
         float now = Server.CurrentTime;
         var leases = _arbiter.Snapshot();
-        cmd.ReplyToCommand($"[HumanBots] active locks: {leases.Count} | preempted={_arbiter.Preemptions} denied={_arbiter.Denials} expired={_arbiter.Expirations}");
+        Answer(cmd, $"[HumanBots] active locks: {leases.Count} | preempted={_arbiter.Preemptions} denied={_arbiter.Denials} expired={_arbiter.Expirations}");
         foreach (var l in leases)
-            cmd.ReplyToCommand(FormattableString.Invariant($"  slot={l.Slot,-2} {l.Resource,-8} {l.Priority,-15} {l.Owner,-18} {Math.Max(0f, l.ExpiresAt - now):0.0}s left"));
+            Answer(cmd, FormattableString.Invariant($"  slot={l.Slot,-2} {l.Resource,-8} {l.Priority,-15} {l.Owner,-18} {Math.Max(0f, l.ExpiresAt - now):0.0}s left"));
     }
 }

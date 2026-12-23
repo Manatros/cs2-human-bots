@@ -41,6 +41,8 @@ require -f "$DIST_DIR/HumanBots.dll" \
   "Use the release zip, or build: dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots"
 require -f "$DIST_DIR/personalities.json" \
   "personalities.json must lie next to HumanBots.dll (release zip: HumanBots/personalities.json)."
+require -d "$DIST_DIR/translations" \
+  "The translations folder must lie next to HumanBots.dll (release zip: HumanBots/translations)."
 if [[ "$missing" -ne 0 ]]; then
   exit 1
 fi
@@ -50,8 +52,9 @@ if [[ -f "$CSGO_DIR/gameinfo.gi" ]] && ! grep -q 'csgo/addons/metamod' "$CSGO_DI
 fi
 
 PLUGINS_DIR="$CSS_DIR/plugins/HumanBots"
-mkdir -p "$PLUGINS_DIR"
+mkdir -p "$PLUGINS_DIR/translations"
 cp --remove-destination "$DIST_DIR/HumanBots.dll" "$DIST_DIR/personalities.json" "$PLUGINS_DIR/"
+cp --remove-destination "$DIST_DIR"/translations/*.json "$PLUGINS_DIR/translations/"
 
 echo "Installed HumanBots -> $PLUGINS_DIR"
 echo "Add 'humanbots_rank p15k' (or 'humanbots_team_t p5k,p10k,p15k,p20k,p25k') to your server.cfg."

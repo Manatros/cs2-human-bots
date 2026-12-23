@@ -84,6 +84,9 @@ dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots -p:CS2_
 
 - Short READMEs: `docs/i18n/README.<code>.md`. Simplified Chinese, Russian, and Brazilian Portuguese are in the repository root. The English `README.md` is authoritative.
 - Launcher: `launcher/translations.json`. Copy an existing language block, change the code, `name`, and `strings`, and keep all keys.
+- Bot chat and command replies: `src/HumanBots/translations/<code>.json`. The key is the English line in the source, variable parts are placeholders such as `{place}`. Keep every key and placeholder, and write how players of that language really type. CS slang may stay English. A line without a translation is shown in English.
+- New bot lines: use the plain English text in the code and add it to every translation file. Pass player names and other values as `tokens` to `TeamChat`/`AllChat` where possible.
+- Server logs stay English.
 - Keep commands, rank IDs, file names, and `-insecure +sv_lan 1` untranslated. The safety warning must keep its full meaning.
 - When adding a language, add it to the language bar of every README.
 - Check your work with `python tools/check_i18n.py` and, on Windows, `powershell -STA -File launcher/HumanBotsLauncher.ps1 -SelfTest`.

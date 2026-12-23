@@ -32,6 +32,8 @@ param(
     [string]$AimFeel = '',
     [ValidateSet('', 'rules', 'external')]
     [string]$IglMode = '',
+    [ValidatePattern('^([a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?|auto)?\z')]
+    [string]$Lang = '',
     [switch]$DryRun
 )
 
@@ -119,6 +121,8 @@ if ($Voice -ge 0)   { $lines += "humanbots_voice $Voice" }
 if ($AllChat -ge 0) { $lines += "humanbots_allchat $AllChat" }
 if ($null -ne $aimFeelValue) { $lines += "humanbots_aim_feel " + $aimFeelValue.ToString('0.0##', [Globalization.CultureInfo]::InvariantCulture) }
 if ($IglMode) { $lines += "humanbots_igl_mode $($IglMode.ToLowerInvariant())" }
+
+if ($Lang) { $lines += "humanbots_lang $Lang" }
 
 $argsList = @(
     '-insecure',          # MANDATORY: disables VAC and prevents joining VAC-secured servers

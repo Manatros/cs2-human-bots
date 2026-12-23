@@ -322,7 +322,7 @@ public sealed partial class HumanBotsPlugin
     [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
     public void CmdAimFeel(CCSPlayerController? caller, CommandInfo cmd)
     {
-        if (IsAuthorized(caller, cmd)) SetAimFeel(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, cmd.ReplyToCommand);
+        if (IsAuthorized(caller, cmd)) SetAimFeel(cmd.ArgCount >= 2 ? cmd.GetArg(1) : null, Answerer(cmd));
     }
 
     private void SetAimFeel(string? arg, Action<string> reply)

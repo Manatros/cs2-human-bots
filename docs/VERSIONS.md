@@ -4,6 +4,7 @@ One row per version. Details are in [CHANGELOG.md](../CHANGELOG.md), downloads o
 
 | Version | Date | Source | What changed | Tested |
 |---|---|---|---|---|
+| 1.4.0 | 2026-12-23 | tag `v1.4.0` | Bot chat and command replies in 17 languages, `humanbots_lang`, `!botlang` | Build and CI; every translated line replayed through the translator, plus 1,272 chat lines from real match logs in German. Two live matches with 6 rounds each (German, Arabic), no crash. In-game chat of a human player not tested. |
 | 1.3.0 | 2026-12-23 | tag `v1.3.0` | Team orders by ping, radio and chat, match control from chat, presets, Windows launcher, 17 languages for README and launcher, optional local LLM caller | Build and CI; 12 live matches with 24 rounds each, no crash. The last loss-counter fix was only built. Orders were not tested by a human player. [Known limits](../CHANGELOG.md) |
 | 1.2.0 | 2026-12-23 | tag `v1.2.0` | Learned macro strats, fake plants and other micro plays, 1vX clutch system, radio voicelines, more callouts | Build and CI; live calibration matches together with 1.1.0 |
 | 1.1.0 | 2026-12-23 | tag `v1.1.0` | First public release: calibrated ranks, 19 personalities, mixed-rank stacks, combat movement, offline sandbox, server installer | Build and CI; live calibration matches |
