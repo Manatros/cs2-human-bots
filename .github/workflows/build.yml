@@ -34,6 +34,9 @@ jobs:
       - name: Build HumanBots plugin (against BotControllerApi.Stub, without CS2_CSS_DIR)
         run: dotnet build src/HumanBots/HumanBots.csproj -c Release -o dist/HumanBots
 
+      - name: Build HumanNades (AGPL-3.0 fork of NadeSystem)
+        run: dotnet build src/HumanNades/NadeSystem.csproj -c Release -o dist/HumanNades
+
       - name: Assert the BotControllerApi stub is not in the release output
         run: |
           test -f dist/HumanBots/HumanBots.dll
@@ -72,7 +75,7 @@ jobs:
               r'(?<![\\\w*)\]])' + r'\\{2}[A-Za-z][\w-]+\\[A-Za-z][\w$-]+',
           ]))
           files = subprocess.check_output(['git', 'ls-files', '-z'], text=True).split('\0')
-          files = [f for f in files if f] + ['dist/HumanBots/HumanBots.dll']
+          files = [f for f in files if f] + ['dist/HumanBots/HumanBots.dll', 'dist/HumanNades/NadeSystem.dll']
           bad = []
           for name in files:
               data = pathlib.Path(name).read_bytes()
@@ -91,11 +94,15 @@ jobs:
         run: |
           ref="${GITHUB_REF_NAME//\//-}"
           stage="$RUNNER_TEMP/package"
-          mkdir -p "$stage/HumanBots" "$stage/installer" "$stage/launcher" "$stage/tools/llm_igl"
+          mkdir -p "$stage/HumanBots" "$stage/HumanNades" "$stage/installer" "$stage/launcher" "$stage/tools/llm_igl"
           cp -r dist/HumanBots/HumanBots.dll dist/HumanBots/personalities.json dist/HumanBots/dialogue "$stage/HumanBots/"
+          cp dist/HumanBots/voices.json dist/HumanBots/places.json dist/HumanBots/Concentus.dll dist/HumanBots/Concentus.LICENSE.txt "$stage/HumanBots/"
           cp -r dist/HumanBots/translations "$stage/HumanBots/"
+          cp dist/HumanNades/NadeSystem.dll dist/HumanNades/HUMANNADES dist/HumanNades/LICENSE dist/HumanNades/CHANGES.md "$stage/HumanNades/"
+          mkdir -p "$stage/HumanNades/source"
+          cp src/HumanNades/*.cs src/HumanNades/NadeSystem.csproj "$stage/HumanNades/source/"
           cp -r docs "$stage/docs"
-          cp installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh "$stage/installer/"
+          cp installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_extras.ps1 installer/voice_server.ps1 installer/install_server.sh "$stage/installer/"
           cp launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json "$stage/launcher/"
           cp tools/rank_vpk_tuner.py "$stage/tools/"
           cp tools/llm_igl/igl_bridge.py "$stage/tools/llm_igl/"
@@ -120,7 +127,10 @@ jobs:
             exit 1
           fi
           for entry in HumanBots/HumanBots.dll HumanBots/personalities.json HumanBots/translations/de.json \
-              HumanBots/dialogue/tactical.en.json HumanBots/dialogue/banter.en.json \
+              HumanBots/dialogue/tactical.en.json HumanBots/dialogue/banter.en.json HumanBots/dialogue/calls.en.json \
+              HumanBots/voices.json HumanBots/places.json HumanBots/Concentus.dll \
+              HumanNades/NadeSystem.dll HumanNades/HUMANNADES HumanNades/LICENSE HumanNades/source/NadeSystem.csproj \
+              installer/install_extras.ps1 installer/voice_server.ps1 \
               installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh \
               launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json \
               tools/rank_vpk_tuner.py tools/llm_igl/igl_bridge.py \

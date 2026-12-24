@@ -7,6 +7,34 @@ and this project follows semantic-style versioning for releases.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-24
+
+### Added
+- AI voices over the team voice channel. 19 voices, several per personality, no two teammates share one. Everything runs on your computer (`docs/VOICES.md`, `humanbots_tts`).
+- Site plans: every T round names a site, and the bots walk there. Fakes name both sites ("fake B, then we all go A"). They need the plugin CS2-Bot-Nav, which `installer/install_extras.ps1` downloads.
+- Bots react to the round: they switch site when the first one is stacked, CTs rotate on known enemies, and a dropped bomb is fetched and brought to the called site.
+- 460 new call lines and 14 conversations that say where, how many and what to do.
+- `places.json` with the callouts of six maps. Bots say "short" or "window" instead of the names in the map file.
+- HumanNades, a modified NadeSystem (AGPL-3.0). Grenades go to the last known enemy position, to the target of the plan, or to a common spot in preparation.
+- `humanbots_senses fair|upstream`.
+- `installer/install_extras.ps1`, `installer/voice_server.ps1`, `launch_offline.ps1 -Speech`.
+
+### Changed
+- Bots have a normal field of view (106 degrees) and normal hearing range. Before, CS2-Bot-Improver let them hear the whole map and notice every enemy at once.
+- One caller per team makes most of the calls.
+- Fake plants and fake defuses no longer depend on the real distance to an enemy, so they happen in normal rounds.
+- Revenge grenades no longer aim at the exact position of a human attacker.
+- More information calls per round, fewer vague ones.
+- The plugin folder now needs `voices.json`, `places.json` and `Concentus.dll`.
+
+### Known limits
+- AI voices speak English only.
+- Sneaking was measured with 23 approaches from behind per mode (1 noticed, 4 with the old senses). A bot can still turn around by itself, which happened in 6 of 23.
+- CS2-Bot-Improver has its own fake defuse. Both can start at the same bomb.
+- Site plans need CS2-Bot-Nav. On some maps bots miss single walking targets, most often on Nuke (55 of 247 targets in one match). They then play on as before.
+- The T side is weak on Nuke in bot matches (4:20 in the last run). Inferno at pro rank ended 7:17 and 12:12.
+- Voices were checked on a Windows listen server, not on a dedicated server with several human players.
+
 ## [1.5.0] - 2026-12-24
 
 ### Added

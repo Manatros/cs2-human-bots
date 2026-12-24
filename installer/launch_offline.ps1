@@ -4,6 +4,8 @@
 .DESCRIPTION
     Always passes -insecure +sv_lan 1 and refuses to launch if CS2 is already running
     or if the sandbox points inside a Steam library folder.
+.PARAMETER Speech
+    1 (default) starts the local speech server for AI voices if it is installed, 0 leaves it off.
 .PARAMETER DryRun
     Runs all safety checks and prints what would be written and launched (JSON).
     Writes nothing and starts nothing.
@@ -28,6 +30,8 @@ param(
     [int]$Voice = -1,
     [ValidateRange(-1, 1)]
     [int]$AllChat = -1,
+    [ValidateRange(0, 1)]
+    [int]$Speech = 1,
     [ValidatePattern('^([0-9](\.[0-9]{1,3})?)?\z')]
     [string]$AimFeel = '',
     [ValidateSet('', 'rules', 'external')]
@@ -122,6 +126,7 @@ if ($AllChat -ge 0) { $lines += "humanbots_allchat $AllChat" }
 if ($null -ne $aimFeelValue) { $lines += "humanbots_aim_feel " + $aimFeelValue.ToString('0.0##', [Globalization.CultureInfo]::InvariantCulture) }
 if ($IglMode) { $lines += "humanbots_igl_mode $($IglMode.ToLowerInvariant())" }
 
+if ($Speech -eq 0) { $lines += 'humanbots_tts 0' }
 if ($Lang) { $lines += "humanbots_lang $Lang" }
 
 $argsList = @(
@@ -160,6 +165,18 @@ foreach ($name in @('gamemode_competitive_server.cfg', 'gamemode_casual_server.c
         Remove-Item -LiteralPath $cfg -Force
     }
     [IO.File]::WriteAllLines($cfg, [string[]]($keep + $hook))
+}
+
+if ($Speech -eq 1) {
+    $voiceServer = Join-Path $PSScriptRoot 'voice_server.ps1'
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\voices\app\pocket-tts.exe')) {
+        try {
+            & $voiceServer -Start
+            Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$voiceServer`"", '-WatchCs2'
+        }
+        catch { Write-Warning "AI voices off: $($_.Exception.Message)" }
+    }
+    else { Write-Host 'AI voices are not installed (installer/install_extras.ps1). Bots use chat and radio.' -ForegroundColor Yellow }
 }
 
 Write-Host "Launching VAC-isolated offline sandbox: $exe $($argsList -join ' ')" -ForegroundColor Green

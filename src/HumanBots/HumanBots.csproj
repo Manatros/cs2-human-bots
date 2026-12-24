@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>HumanBots</AssemblyName>
     <RootNamespace>HumanBots</RootNamespace>
@@ -44,9 +45,12 @@
     <None Update="translations/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="personalities.json;dialogue/*.json">
+    <None Update="personalities.json;voices.json;places.json;Concentus.LICENSE.txt;dialogue/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <PackageReference Include="Concentus" Version="2.2.2" GeneratePathProperty="true" ExcludeAssets="runtime" />
+    <!-- The managed Opus encoder is the only library shipped next to the plugin. -->
+    <None Include="$(PkgConcentus)/lib/net8.0/Concentus.dll" CopyToOutputDirectory="PreserveNewest" Link="Concentus.dll" Visible="false" />
     <EmbeddedResource Include="schema.json" LogicalName="HumanBots.schema.json" />
   </ItemGroup>
 

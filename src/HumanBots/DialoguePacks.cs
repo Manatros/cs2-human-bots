@@ -11,7 +11,7 @@ public enum DialogueClass { Info, Plan, Micro, Social } // also the priority ord
 public enum RoundPhase { Freeze, Live, Over }
 public enum ClutchVoice { None, Solo, Dead }
 
-public enum Token { A, B, C, E, Place, Site, Weapon, Hp, Dmg, N, Kills, Deaths, Score, Streak, Secs, Alive, Foes }
+public enum Token { A, B, C, E, Place, Site, Alt, Weapon, Hp, Dmg, N, Kills, Deaths, Score, Streak, Secs, Alive, Foes }
 
 [Flags]
 public enum Cond : ulong
@@ -77,6 +77,7 @@ public sealed class SituationSpec
     public string Effect { get; init; } = "";
     public string Voice { get; init; } = "";
     public bool Force { get; init; }
+    public Token? Must { get; init; } // when this fact is known, only lines that say it are used
     public (string Situation, double[] Chance)[] Follow { get; init; } = [];
 
     public bool Allows(DialogueTier tier) => (TierMask & (1 << (int)tier)) != 0;
@@ -129,6 +130,7 @@ public sealed class DialogueSchema
                 PhaseMask = Mask(s, "ph", PhaseNames, 0b111),
                 Effect = Str(s, "fx", ""),
                 Voice = Str(s, "voice", ""),
+                Must = s.TryGetProperty("must", out var must) ? DialogueNames.Tokens[must.GetString()!] : null,
                 Force = s.TryGetProperty("force", out var force) && force.GetBoolean(),
                 Follow = follow.ToArray()
             };
@@ -431,9 +433,30 @@ public static class PlaceNames
     private static readonly Dictionary<string, string> Known = new(StringComparer.OrdinalIgnoreCase)
     {
         ["BombsiteA"] = "A site", ["BombsiteB"] = "B site", ["CTSpawn"] = "CT spawn", ["TSpawn"] = "T spawn",
-        ["TopofMid"] = "top mid", ["TopMid"] = "top mid", ["Middle"] = "mid", ["Catwalk"] = "cat", ["Apartments"] = "apps",
-        ["UpperTunnel"] = "upper tuns", ["LowerTunnel"] = "lower tuns", ["SnipersNest"] = "snipers"
+        ["TopofMid"] = "top mid", ["TopMid"] = "top mid", ["Middle"] = "mid", ["Catwalk"] = "catwalk", ["Apartments"] = "apartments",
+        ["UpperTunnel"] = "upper tunnel", ["LowerTunnel"] = "lower tunnel", ["SnipersNest"] = "sniper nest"
     };
+
+    // places.json: names per map, for areas whose NAV name nobody would say.
+    private static Dictionary<string, Dictionary<string, string>> _maps = new(StringComparer.OrdinalIgnoreCase);
+    private static Dictionary<string, string>? _map;
+
+    public static void Load(string json)
+    {
+        _maps = new(StringComparer.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        foreach (var map in doc.RootElement.EnumerateObject())
+            if (map.Value.ValueKind == JsonValueKind.Object)
+                _maps[map.Name] = map.Value.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "", StringComparer.OrdinalIgnoreCase);
+    }
+
+    // The longest key that starts the map name wins, so "airport_" also covers new versions of a map.
+    public static void UseMap(string name)
+    {
+        string? key = _maps.Keys.Where(k => name.StartsWith(k, StringComparison.OrdinalIgnoreCase)).MaxBy(k => k.Length);
+        _map = key != null ? _maps[key] : null;
+        Cache.Clear();
+    }
 
     // Words that come after the site letter when people talk: "LongA" -> "A long". Others keep their order: "under A".
     private static readonly HashSet<string> SiteFirst = new(StringComparer.Ordinal)
@@ -452,7 +475,9 @@ public static class PlaceNames
     {
         if (s.Equals("None", StringComparison.OrdinalIgnoreCase) || s.Equals("Unknown", StringComparison.OrdinalIgnoreCase)
             || s.Equals("invalid", StringComparison.OrdinalIgnoreCase)) return "";
-        if (Known.TryGetValue(s.Replace(" ", "").Replace("_", ""), out var known)) return known;
+        string bare = s.Replace(" ", "").Replace("_", "");
+        if (_map?.GetValueOrDefault(bare) is { Length: > 0 } local) return local;
+        if (Known.TryGetValue(bare, out var known)) return known;
 
         var words = Split(s);
         for (int i = words.Count - 1; i >= 0; i--)

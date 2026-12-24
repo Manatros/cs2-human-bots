@@ -1,0 +1,240 @@
+using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Core.Capabilities;
+using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Events;
+using CounterStrikeSharp.API.Modules.Memory.DynamicFunctions;
+using CounterStrikeSharp.API.Modules.Timers;
+using CounterStrikeSharp.API.Modules.UserMessages;
+using CounterStrikeSharp.API.Modules.Utils;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace NadeSystem;
+
+public partial class NadeSystemPlugin : BasePlugin
+{
+    // ═══════════════════════════════════════════════════════════
+    //  Normal mode/ more mode decision system
+    // ═══════════════════════════════════════════════════════════
+
+    // * Runs situational checks before attempting a replay
+    private void TryConditionalReplay(CCSPlayerController bot, GrenadeData g,
+        List<CCSPlayerController> allControllers, FlashTargetEvaluation? flashEvaluation = null)
+    {
+        var pawn = bot.PlayerPawn?.Value;
+        if (pawn == null || !pawn.IsValid) return;
+        if (!PassesSituationalCheck(bot, pawn, g, g.GrenadeType, allControllers, flashEvaluation))
+        {
+            // Probability attempt cooldown
+            if (g.GrenadeType.Equals("smoke", StringComparison.OrdinalIgnoreCase))
+            {
+                _smokeCooldownBots.Add((uint)bot.Index);
+                AddTimer(1f, () => _smokeCooldownBots.Remove((uint)bot.Index));
+            }
+            return;
+        }
+        TryReplay(bot, g, allControllers);
+    }
+
+    // * Evaluates combat, information, probability, and mode-specific rules
+    private bool PassesSituationalCheck(
+        CCSPlayerController bot, CCSPlayerPawn pawn, GrenadeData g, string gtype,
+        List<CCSPlayerController> allControllers, FlashTargetEvaluation? flashEvaluation)
+    {
+        //  He / Molotov decision
+        if (gtype is "he" or "molotov")
+        {
+            // No HE/molotov within 1s of this bot firing.
+            if (FiredRecently(bot, 1f)) return false;
+
+            float lx = g.LandingPosition.X, ly = g.LandingPosition.Y, lz = g.LandingPosition.Z;
+            // HumanNades: the target is where the team believes an enemy is, or a common spot.
+            if (KnownNear(bot.TeamNum, g.LandingPosition, 200f) is { } known)
+            {
+                // A noise alone is worth a grenade only now and then.
+                if (!known.Seen && !RollOnce(bot, g, 0.35f)) return false;
+                _throwReason = known.Seen ? "seen" : "heard";
+            }
+            else if (!RollPreparation(bot, pawn, g)) return false;
+            //  Don't throw molotov into smoke
+            if (gtype == "molotov")
+            {
+                float now = Server.CurrentTime;
+                foreach (var cd in _cooldowns)
+                {
+                    if (cd.ExpiresAt <= now) continue;
+                    var smokeRecord = FindMapGrenade(cd.GrenadeId, "smoke");
+                    if (smokeRecord == null) continue;
+                    float sx = smokeRecord.LandingPosition.X;
+                    float sy = smokeRecord.LandingPosition.Y;
+                    float sz = smokeRecord.LandingPosition.Z;
+                    float ddx = lx - sx, ddy = ly - sy, ddz = lz - sz;
+                    if (ddx*ddx + ddy*ddy + ddz*ddz < 200f * 200f) return false;
+                }
+            }
+        }
+
+        // Flash decision
+        if (gtype == "flash")
+        {
+            if (!PassesTeamAndScheduleCheck(bot, g)) return false;
+
+            // HumanNades: the caller has already matched the flash with believed positions or rolled for a preparation throw.
+            var evaluation = flashEvaluation ?? EvaluateFlashTargets(bot, g, allControllers);
+            if (evaluation.Blindable == 0 && _throwReason is not ("prep" or "plan")) return false;
+        }
+
+        // Smoke decision
+        if (gtype == "smoke")
+        {
+            if (!PassesTeamAndScheduleCheck(bot, g)) return false;
+            float lx = g.LandingPosition.X, ly = g.LandingPosition.Y, lz = g.LandingPosition.Z;
+
+            //  Smoke Overlap Check < 250u
+            bool tooClose = _cooldowns
+                .Where(c => c.ExpiresAt > Server.CurrentTime)
+                .Select(c => FindMapGrenade(c.GrenadeId))
+                .Any(d => d != null
+                       && string.Equals(d.GrenadeType, "smoke", StringComparison.OrdinalIgnoreCase)
+                       && Dist3D(lx, ly, lz, d.LandingPosition.X, d.LandingPosition.Y, d.LandingPosition.Z) < 250f);
+            if (tooClose) return false;
+
+            // Normal/Less mode: Don't throw all your smoke right after freezeend
+            if ((_botNadesMode == "normal" || _botNadesMode == "less") && _freezeEndTime > 0f && Server.CurrentTime - _freezeEndTime < 5f)
+            {
+                _earlySmokeCountByTeam.TryGetValue(bot.TeamNum, out int cnt);
+                if (cnt >= 1) return false;
+            }
+
+            // HumanNades: smokes need a known enemy in range, a planned target or a preparation roll.
+            bool knownInRange = KnownNear(bot.TeamNum, g.LandingPosition, 2200f) != null;
+
+            // If bomb is planted, only smokes at the bomb or towards a known enemy make sense
+            var bombEntity = Utilities
+                .FindAllEntitiesByDesignerName<CPlantedC4>("planted_c4")
+                .FirstOrDefault();
+            if (bombEntity != null && bombEntity.IsValid)
+            {
+                var bp = bombEntity.AbsOrigin;
+                bool atBomb = bp != null && Dist3D(lx, ly, lz, bp.X, bp.Y, bp.Z) <= 1000f;
+                if (!atBomb && KnownNear(bot.TeamNum, g.LandingPosition, 1000f) == null) return false;
+            }
+            if (!knownInRange || PlanWeight(bot.TeamNum, g.LandingPosition) > 0f)
+            {
+                if (RollPreparation(bot, pawn, g)) return true;
+                if (!knownInRange) return false;
+            }
+            _throwReason = "known";
+
+            // Probability
+            var allAlive = allControllers
+                .Where(p => p.IsValid && p.PawnIsAlive
+                    && ((int)p.TeamNum == 2 || (int)p.TeamNum == 3))
+                .ToList();
+
+            int totalFriends = allAlive.Count(p => (int)p.TeamNum == bot.TeamNum);
+            int totalEnemies = allAlive.Count(p => (int)p.TeamNum != bot.TeamNum);
+            if (totalFriends == 0 || totalEnemies == 0) return false;
+
+            var botPos = pawn.AbsOrigin;
+            int nearbyFriend = 0, nearbyEnemy = 0;
+            if (botPos != null)
+            {
+                foreach (var p in allAlive)
+                {
+                    var pp = GetActiveLivePawn(p)?.AbsOrigin;
+                    if (pp == null) continue;
+                    if (Dist3D(botPos.X, botPos.Y, botPos.Z, pp.X, pp.Y, pp.Z) > 800f) continue;
+                    if ((int)p.TeamNum == bot.TeamNum) nearbyFriend++;
+                }
+                nearbyEnemy = Math.Min(totalEnemies, KnownCount(bot.TeamNum, new Vec3 { X = botPos.X, Y = botPos.Y, Z = botPos.Z }, 800f));
+            }
+
+            // (nearbyFriend+yourself) / totalFriends + nearbyEnemy / totalEnemies
+            float threshold = (float)nearbyFriend / totalFriends * 0.5f
+                            + (float)nearbyEnemy  / totalEnemies * 0.5f;
+            if (threshold < 1f && Random.Shared.NextDouble() >= threshold) return false;
+        }
+
+        return true;
+    }
+    // Nades that only trigger at round start
+    // * Validates team tags and early-round throw schedules
+    private bool PassesTeamAndScheduleCheck(CCSPlayerController bot, GrenadeData g)
+    {
+        if (string.IsNullOrEmpty(g.TeamTag)) return true;
+
+        string botTeamTag = bot.TeamNum == (int)CsTeam.CounterTerrorist ? "CT" : "T";
+        if (g.TeamTag != botTeamTag) return false;
+
+        string scheduleKey = $"{Server.MapName.ToLower()}_{g.TeamTag}";
+        if (ThrowSchedule.TryGetValue(scheduleKey, out float maxSecs))
+        {
+            if (_freezeEndTime <= 0f) return false;
+            if (Server.CurrentTime - _freezeEndTime > maxSecs) return false;
+        }
+
+        return true;
+    }
+
+    // HumanNades: counts believed enemy positions the flash can reach. Nobody knows where an enemy is looking.
+    private FlashTargetEvaluation EvaluateFlashTargets(CCSPlayerController bot, GrenadeData g,
+        List<CCSPlayerController> allControllers)
+    {
+        int total = allControllers.Count(p => p.IsValid && (int)p.TeamNum is 2 or 3 && (int)p.TeamNum != bot.TeamNum && GetActiveLivePawn(p) != null);
+        int blindable = 0;
+        foreach (var b in KnownEnemies(bot.TeamNum))
+        {
+            if (Dist3D(b.X, b.Y, b.Z, g.LandingPosition.X, g.LandingPosition.Y, g.LandingPosition.Z) > 1100f) continue;
+            if (FlashHasLoS(g.LandingPosition, b.X, b.Y, b.Z + 64f)) blindable++;
+        }
+        return new FlashTargetEvaluation(Math.Min(blindable, total), total);
+    }
+    // Returns true if LandingPosition has unobstructed LoS to the given eye point.
+    // Uses Masks.SolidBrushOnly, ignores players/props
+    // * Checks world-only line of sight from a flash to an eye position
+    private bool FlashHasLoS(Vec3 landing, float eyeX, float eyeY, float eyeZ)
+    {
+        try
+        {
+            var start = new Vector(landing.X, landing.Y, landing.Z);
+            var end   = new Vector(eyeX, eyeY, eyeZ);
+
+            var opts = new TraceOptions { InteractsWith = Masks.SolidBrushOnly };
+            var res = Trace.TraceEndShape(start, end, options: opts);
+
+            // fraction >= 0.99 → enemy can see the flash
+            return res.Fraction >= 0.99f;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+    // Post-throw probability for flash for this bot in 12 seconds
+    // * Maps the blindable enemy ratio to a replay probability
+    private float GetFlashRatioThreshold(int blindable, int total)
+    {
+        if (total == 0) return 0f;
+        // 1/1, 2/2, 3/3, 4/4, 5/5, 4/5 → 100%
+        if (blindable == total) return 1f;
+        if (blindable == 4 && total == 5) return 1f;
+        if (blindable == 3 && total == 4) return 0.9f;
+        if (blindable == 2 && total == 3) return 0.8f;
+        if (blindable == 3 && total == 5) return 0.7f;
+        if (blindable == 2 && total == 4) return 0.6f;
+        if (blindable == 1 && total == 2) return 0.6f;
+        if (blindable == 2 && total == 5) return 0.5f;
+        if (blindable == 1 && total == 3) return 0.3f;
+        if (blindable == 1 && total == 4) return 0.2f;
+        if (blindable == 1 && total == 5) return 0.1f;
+        return 0f;
+    }
+}

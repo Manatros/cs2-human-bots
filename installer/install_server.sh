@@ -56,8 +56,24 @@ fi
 PLUGINS_DIR="$CSS_DIR/plugins/HumanBots"
 mkdir -p "$PLUGINS_DIR/translations" "$PLUGINS_DIR/dialogue"
 cp --remove-destination "$DIST_DIR/HumanBots.dll" "$DIST_DIR/personalities.json" "$PLUGINS_DIR/"
+cp --remove-destination "$DIST_DIR/voices.json" "$DIST_DIR/places.json" "$DIST_DIR/Concentus.dll" "$DIST_DIR/Concentus.LICENSE.txt" "$PLUGINS_DIR/"
 cp --remove-destination "$DIST_DIR"/translations/*.json "$PLUGINS_DIR/translations/"
 cp --remove-destination "$DIST_DIR"/dialogue/*.json "$PLUGINS_DIR/dialogue/"
+
+# HumanNades replaces the DLL of NadeSystem, the lineup files stay.
+NADES_SRC="$(dirname "$DIST_DIR")/HumanNades"
+NADES_DST="$CSS_DIR/plugins/NadeSystem"
+if [[ -f "$NADES_SRC/NadeSystem.dll" && -d "$NADES_DST" ]]; then
+  if [[ ! -f "$NADES_DST/HUMANNADES" && -f "$NADES_DST/NadeSystem.dll" ]]; then
+    cp "$NADES_DST/NadeSystem.dll" "$NADES_DST/NadeSystem.dll.original"
+  fi
+  for f in "$NADES_SRC"/*; do if [[ -f "$f" ]]; then cp --remove-destination "$f" "$NADES_DST/"; fi; done
+  echo "Installed HumanNades -> $NADES_DST"
+fi
+if [[ ! -f "$CSS_DIR/plugins/BotNav/BotNav.dll" ]]; then
+  echo "Optional: put BotNav.dll 1.2.0 (https://github.com/ed0ard/CS2-Bot-Nav/releases) into $CSS_DIR/plugins/BotNav/ so bots walk to the site they call."
+fi
+echo "Optional: run 'pocket-tts serve --host 127.0.0.1 --port 8123' (https://github.com/kyutai-labs/pocket-tts) on this machine for AI voices."
 
 echo "Installed HumanBots -> $PLUGINS_DIR"
 echo "Add 'humanbots_rank p15k' (or 'humanbots_team_t p5k,p10k,p15k,p20k,p25k') to your server.cfg."

@@ -521,6 +521,7 @@ public sealed partial class HumanBotsPlugin
         {
             bool attackerCt = attacker.Team == CsTeam.CounterTerrorist;
             string weapon = ShortName(e.Weapon);
+            NoteDeathAngle(victim, attacker);
             _econ.NoteKill(attackerCt, KillReward(weapon));
             if (IsKnownWeapon(weapon)) _econ.NoteGun(attackerCt, attacker.Slot, BurstWeaponOf(attacker, weapon));
             if (_round.Count > 0 && PositionOf(victim) is { } deathPos)

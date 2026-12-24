@@ -110,13 +110,21 @@ public sealed partial class HumanBotsPlugin
             var library = new DialogueLibrary(schema);
             library.LoadFolder(Path.Combine(ModuleDirectory, "dialogue"), m => Log($"WARNING {m}"));
             _dialogue = new DialogueEngine(schema, library, new CommHost(this), _rng);
+            LoadPlaces();
             Log($"Dialogue: {library.TextCount} texts in {library.EntryCount} entries");
         }
         catch (Exception ex) { Log($"ERROR dialogue engine not available, bots stay quiet: {ex.Message}"); return; }
 
         RegisterEventHandler<EventBombDropped>(OnCommBombDropped);
         RegisterEventHandler<EventBombPickup>(OnCommBombPickup);
-        RegisterListener<Listeners.OnMapStart>(_ => _commTimer = null); // STOP_ON_MAPCHANGE already removed it
+        RegisterListener<Listeners.OnMapStart>(map => { _commTimer = null; PlaceNames.UseMap(map); }); // STOP_ON_MAPCHANGE already removed it
+    }
+
+    private void LoadPlaces()
+    {
+        try { PlaceNames.Load(File.ReadAllText(Path.Combine(ModuleDirectory, "places.json"))); }
+        catch (Exception ex) { Log($"WARNING places.json skipped: {ex.Message}"); }
+        PlaceNames.UseMap(Server.MapName);
     }
 
     // The reset waits for the next round start, so "gg" can still be said after the match ended.
@@ -237,6 +245,13 @@ public sealed partial class HumanBotsPlugin
     // Freeze time: plans, economy, banter
     // ==================================================================
 
+    // Most strat calls come from the caller. Sometimes a teammate has an idea, and a dead caller cannot be the only voice.
+    private int CallerFor(bool isCt)
+    {
+        int slot = _igl[isCt ? SideCt : SideT];
+        return slot >= 0 && CommPlayer(slot) is { IsBot: true } p && p.Team == (isCt ? CsTeam.CounterTerrorist : CsTeam.Terrorist) && _rng.NextDouble() < 0.88 ? slot : -1;
+    }
+
     private static string? PlanSituation(string tactic) => tactic switch
     {
         "Default" => "plan.t.default",
@@ -263,17 +278,30 @@ public sealed partial class HumanBotsPlugin
         if (team.Count == 0) return;
         bool isCt = side == SideCt;
         _cr.Eco[side] = buy is { ShouldEco: true };
-        if (fun != null) { Comm(new DialogueRequest("plan.fun", isCt) { Delay = 0.7f }); return; }
+        if (fun != null)
+        {
+            Comm(new DialogueRequest("plan.fun", isCt) { Delay = 0.7f });
+            if (PlanSite(isCt) != null) CallSite("plan.t.aggro_rush", 3.2f, _ => true);
+            return;
+        }
+        // A human or IGL order may change the tactic before the line is said.
+        bool StillPlan(DialogueRequest _) => (isCt ? _curCtTactic : _curTTactic) == tactic;
+        void CallSite(string call, float delay, Func<DialogueRequest, bool> still) => Comm(new DialogueRequest(call, isCt) { SpeakerId = CallerFor(isCt), Delay = delay, StillTrue = still }
+            .With(Token.Site, PlanSite(isCt)).With(Token.Alt, PlanFake(isCt) ?? (PlanSite(isCt) is { } s ? OtherSite(s) : null)));
 
         if (buy is { ShouldEco: true })
         {
             CommEcoPlan(team, side, buy);
+            // Poor rounds still need a destination.
+            if (!isCt && PlanSituation(tactic) is { } poor) CallSite(poor, 3.0f, StillPlan);
             return;
         }
-        if (_cr.Pistol && _rng.NextDouble() < 0.5) { Comm(new DialogueRequest("plan.pistol", isCt) { Delay = 0.7f }); return; }
-        // A human or IGL order may change the tactic before the line is said.
-        bool StillPlan(DialogueRequest _) => (isCt ? _curCtTactic : _curTTactic) == tactic;
-        if (PlanSituation(tactic) is { } plan) Comm(new DialogueRequest(plan, isCt) { Delay = 0.7f, StillTrue = StillPlan });
+        if (isCt && _cr.Pistol && _rng.NextDouble() < 0.5) 
+        {
+            Comm(new DialogueRequest("plan.pistol", isCt) { Delay = 0.7f });
+            return;
+        }
+        if (PlanSituation(tactic) is { } plan) CallSite(plan, 0.7f, StillPlan);
 
         // The two role calls answer the plan, so they come a moment later.
         if (tactic is not ("Lurk_Split" or "Fake_Hit")) return;
@@ -281,7 +309,9 @@ public sealed partial class HumanBotsPlugin
         {
             if (!_round.TryGetValue(bot.Slot, out var st) || st.Pers.IgnoresTeamCalls) continue;
             if (!(tactic == "Lurk_Split" ? st.IsLurkSplit : st.IsDecoy)) continue;
-            Comm(new DialogueRequest(tactic == "Lurk_Split" ? "mid.lurk_role" : "mid.decoy_role", isCt) { SpeakerId = bot.Slot, Delay = 2.6f, StillTrue = StillPlan });
+            Comm(new DialogueRequest(tactic == "Lurk_Split" ? "mid.lurk_role" : "mid.decoy_role", isCt) { SpeakerId = bot.Slot, Delay = 2.6f, StillTrue = StillPlan }
+                // {site} = where this player goes himself
+                .With(Token.Site, tactic == "Lurk_Split" ? PlanSite(isCt) is { } hit ? OtherSite(hit) : null : PlanFake(isCt)).With(Token.Alt, PlanSite(isCt)));
             return;
         }
     }
@@ -551,6 +581,7 @@ public sealed partial class HumanBotsPlugin
     {
         if (!CommActive) return;
         _cr.FakeAt[bot.Slot] = Server.CurrentTime;
+        Log($"fake R{_roundNo} {situation} by {bot.PlayerName}");
         if (situation == "micro.fake_reload") _cr.BombFakes.Remove(bot.Slot); else _cr.BombFakes.Add(bot.Slot);
         CommsSelf(bot, situation);
     }
@@ -568,7 +599,7 @@ public sealed partial class HumanBotsPlugin
     {
         if (!CommActive || place.Length == 0) return;
         Comm(new DialogueRequest("mid.rotate", bot.Team == CsTeam.CounterTerrorist) { SpeakerId = bot.Slot, Who = Who.Alive }
-            .With(Token.Place, place).With(Token.Site, place switch { "A site" => "A", "B site" => "B", _ => null }));
+            .With(Token.Place, place).With(Token.Site, place switch { "A site" => "A", "B site" => "B", _ => _nav.TryGetValue(bot.Slot, out var nav) && nav.Site.Length > 0 ? nav.Site : null }));
     }
 
     private void CommsSave(CCSPlayerController bot, string gun)
@@ -1088,10 +1119,11 @@ public sealed partial class HumanBotsPlugin
                 SendTeamChat(bot, line);
                 Log($"chat [{bot.Team}] {bot.PlayerName}: {line.Text} #{line.Situation}");
             }
-            if (line.Voice.Length > 0 && Enum.TryParse(line.Voice, out VoiceCue cue)) PlayTeamVoice(bot, cue, line.MayBreakSilence);
+            if (!SpeakLine(bot, line) && line.Voice.Length > 0 && Enum.TryParse(line.Voice, out VoiceCue cue)) PlayTeamVoice(bot, cue, line.MayBreakSilence);
         }
 
         int side = line.Speaker.IsCt ? SideCt : SideT;
+        if (line.Turn == 0 && !line.Speaker.IsCt && line.Situation.StartsWith("plan.t.", StringComparison.Ordinal)) _plans[0].Announced = true;
         if (line.Situation == "plan.eco") _cr.EcoCalled[side] = true;
         else if (line.Situation == "plan.disagree") _cr.Dissenter[side] = line.Speaker.Id;
         else if (line.Turn == 0 && (line.Situation.StartsWith("plan.t.", StringComparison.Ordinal) || line.Situation.StartsWith("plan.ct.", StringComparison.Ordinal)))
@@ -1256,7 +1288,7 @@ public sealed partial class HumanBotsPlugin
                 IsCt = p.Team == CsTeam.CounterTerrorist,
                 IsBot = p.IsBot && !p.HasBeenControlledByPlayerThisRound,
                 Tier = id != null ? CommTierOf(id) : DialogueTier.Mid,
-                Tags = id != null ? CommTagsOf(id.Personality) : Persona.Team,
+                Tags = (id != null ? CommTagsOf(id.Personality) : Persona.Team) | (p.Slot == _igl[0] || p.Slot == _igl[1] ? Persona.Igl : 0),
                 Chattiness = id?.Personality.CommChattiness ?? 1.0,
                 Kills = stats?.Kills ?? 0,
                 Deaths = stats?.Deaths ?? 0

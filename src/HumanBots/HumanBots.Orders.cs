@@ -183,6 +183,7 @@ public sealed partial class HumanBotsPlugin
             }
         }
 
+        MakePlan(isCt, tactic, null, _orders[SideIndex(isCt)] is { } o ? o.Kind == OrderKind.Fake ? OtherSite(o.Site) : o.Site : null);
         var team = AliveBots(isCt);
         var roles = PickTacticRoles(team, isCt, tactic, null);
         foreach (var bot in team)
@@ -231,8 +232,8 @@ public sealed partial class HumanBotsPlugin
 
     private static string OtherSite(string site) => site == "A" ? "B" : "A";
 
-    // BotController has no "walk to" call. An order therefore works through what steers these bots:
-    // tactic, aggression, teamwork, rotation and the holds that would keep them in place.
+    // Profile side of an order: tactic, aggression, teamwork, rotation and the holds that would keep bots in place.
+    // The walking goals come from MoveForOrder and need BotNav.
     private void ActivateOrder(bool isCt)
     {
         if (_orders[SideIndex(isCt)] is not { Suspended: false } order) return;
@@ -298,6 +299,7 @@ public sealed partial class HumanBotsPlugin
             }
             RefreshProfile(st, $"order {order.Kind} {order.Site}".TrimEnd());
         }
+        MoveForOrder(isCt, order, mine);
     }
 
     private void ClearOrderEffects(bool isCt, string context)
@@ -411,6 +413,7 @@ public sealed partial class HumanBotsPlugin
             order.Suspended = false;
             ActivateOrder(isCt: false);
         }
+        BombPickedUp(e.Userid);
         return HookResult.Continue;
     }
 

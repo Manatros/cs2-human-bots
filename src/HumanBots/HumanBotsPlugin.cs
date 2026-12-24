@@ -261,7 +261,7 @@ internal sealed class TeamBuy
 public sealed partial class HumanBotsPlugin : BasePlugin
 {
     public override string ModuleName => "HumanBots";
-    public override string ModuleVersion => "1.5.0";
+    public override string ModuleVersion => "1.6.0";
     public override string ModuleAuthor => "Manatros";
     public override string ModuleDescription => "Human-calibrated ranked CS2 bots (Premier 5k-25k, Comp S2-GE, Pro) with 19 extensible JSON personalities, macro/micro/clutch strats, realistic team callouts and per-round bandit learning.";
 
@@ -372,8 +372,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private const float JiggleLeg = 0.16f;
     private const float JiggleQuietTime = 1.5f; // no jiggle this soon after shooting or being hit
     private const float StrafeBrake = 0.04f;
-    private const float FakePlantMaxEnemyDist = 1550f;
-    private const float FakeDefuseMaxEnemyDist = 1750f;
     private const ulong InAttack = (ulong)PlayerButtons.Attack;
     private const ulong InUse = (ulong)PlayerButtons.Use;
     private const ulong InSpeed = (ulong)PlayerButtons.Speed;
@@ -460,6 +458,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         RegisterCombatIntel();
         RegisterOrders();
         CommsLoad();
+        SpeechLoad();
         Log($"Loaded v{ModuleVersion} ({_personalities.Count} personalities, {Ranks.Count} ranks, {TTactics.Length}T/{CtTactics.Length}CT macro strats)");
     }
 
@@ -469,6 +468,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         EndRoundControl();
         if (IsEnabled || _savedCvars.Count > 0) RestoreEngineDefaults();
+        RestoreSenses();
+        _speech?.Dispose();
         SaveState();
     }
 
@@ -477,6 +478,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _monitor = null; // STOP_ON_MAPCHANGE already removed the native timers
         _iglTimer = null;
         _siteA = _siteB = null;
+        _navTimer = null;
+        _hasNav = null;
         EndRoundControl();
         bool wasEnabled = IsEnabled;
         ResetMatch();
@@ -491,6 +494,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _identities.Clear();
         _roundNo = 0;
         CommsResetMatch();
+        _casts.Clear();
+        Array.Clear(_siteStreak);
+        _navGoals = _navStuck = 0;
         _crouchDips = _adStrafes = _jiggles = _wideSwings = 0;
         _fakePlants = _fakeDefuses = _fakeReloads = _reloadEvents = _triggerDiscs = _smokeFades = _antiFlashes = _clutches = 0;
         _readbackT = _readbackCt = false;
@@ -504,6 +510,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
     private void RestoreEngineDefaults()
     {
+        RestoreSenses();
+        Server.ExecuteCommand("css_bot_fov native");
         RestoreAimCvars();
         Server.ExecuteCommand("bot_aim mixed");
         Server.ExecuteCommand("bot_nades normal");
@@ -798,6 +806,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var map = Server.MapName;
         var allBots = GetBots().OrderBy(p => p.Slot).ToList();
         AssignIdentities(allBots);
+        PickCallers(allBots);
+        ApplySenses();
         CommsBeginRound(allBots);
 
         var bots = allBots.Where(p => p.PawnIsAlive).ToList();
@@ -853,6 +863,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         AdoptQueuedOrder(isCt: true);
         Server.ExecuteCommand($"bot_defense_rush_chance {DefenseRushChance(_curCtTactic, _funCt)}");
 
+        MakePlan(isCt: false, _curTTactic, _funT, _orders[0] is { Kind: not OrderKind.Fake } to ? to.Site : _orders[0] is { } tf ? OtherSite(tf.Site) : null);
+        MakePlan(isCt: true, _curCtTactic, _funCt, _orders[1]?.Site);
         TeamBuy? tBuy = null, ctBuy = null;
         if (api != null)
         {
@@ -885,7 +897,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _roundLiveAt = Server.CurrentTime;
         CommsFreezeEnd();
         if (_funT == null && _curTTactic == "Fake_Hit")
-            _fakeHitPivotAt = _roundLiveAt + Between(12.0, 18.0);
+            _fakeHitPivotAt = _roundLiveAt + Between(17.0, 25.0);
         Log($"R{_roundNo} map={Server.MapName} T={_funT ?? _curTTactic} CT={_funCt ?? _curCtTactic}");
         Log($"R{_roundNo} enemy economy as observed: {_econ.Describe(enemyCt: false)} | {_econ.Describe(enemyCt: true)}");
         // Configs executed after the round start would otherwise win for the whole round.
@@ -895,6 +907,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         // Orders from freeze time: rotations only make sense once players can move.
         ActivateOrder(isCt: false);
         ActivateOrder(isCt: true);
+        SwapBombDecoy();
+        StartMovement();
+        PlanNades(_plans[0]);
         _monitor?.Kill();
         int gen = _roundGen;
         _monitor = AddTimer(MonitorInterval, () => OnMonitorTick(gen), TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
@@ -909,7 +924,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (IsEnabled)
         {
             EconRoundEnd(@event);
-            if (w is 2 or 3) RememberRound(w == 2);
+            if (w is 2 or 3) { RememberRound(w == 2); LogPlans(w); }
         }
         EndRoundControl();
         if (!IsEnabled) return HookResult.Continue;
@@ -950,6 +965,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private void EndRoundControl()
     {
         _roundGen++;
+        ResetPlans();
+        SpeechReset();
         _monitor?.Kill();
         _monitor = null;
         foreach (var st in _round.Values) ReleaseAll(st);
@@ -1348,6 +1365,25 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 .OrderByDescending(b => _identities[b.Slot].Personality.AggressionDelta).Take(2)) roles.Aggressors.Add(p.Slot);
         }
         return roles;
+    }
+
+    // The bomb is handed out after the roles: a decoy or lurker with the bomb changes places with a teammate.
+    private void SwapBombDecoy()
+    {
+        var carrier = AliveBots(isCt: false).FirstOrDefault(CarriesBomb);
+        if (carrier == null || !_round.TryGetValue(carrier.Slot, out var st) || !(st.IsDecoy || st.IsLurkSplit)) return;
+        var other = AliveBots(isCt: false).Where(b => b.Slot != carrier.Slot && _round.TryGetValue(b.Slot, out var s) && !s.IsDecoy && !s.IsLurkSplit && !s.Pers.IgnoresTeamCalls)
+            .Select(b => _round[b.Slot]).FirstOrDefault();
+        if (other != null)
+        {
+            (other.IsDecoy, other.IsLurkSplit) = (st.IsDecoy, st.IsLurkSplit);
+            other.Stubborn = other.IsLurkSplit;
+            ApplyTacticToState(other, _curTTactic, _funT, aggressor: false);
+            RefreshProfile(other, "role swap");
+        }
+        st.IsDecoy = st.IsLurkSplit = st.Stubborn = false;
+        ApplyTacticToState(st, _curTTactic, _funT, aggressor: false);
+        RefreshProfile(st, "role swap");
     }
 
     private static (float Agg, float Tw, double SmokePush) TacticMods(string tactic) => tactic switch
@@ -1947,6 +1983,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _cachedUnits = units;
         _smokes.RemoveAll(s => now >= s.ExpiresAt);
         _arbiter.Expire(now);
+        UpdatePlans(units, now);
         ReactToFirstContact(units, now);
         UpdateMacroTimings(units, now);
         CommsMonitor(units, now);
@@ -1959,7 +1996,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             try
             {
                 if (!u.Ctrl.IsBot || u.Ctrl.HasBeenControlledByPlayerThisRound) { ReleaseAll(st); continue; }
-                float enemy = NearestEnemy(units, u.IsCt, u.Pos);
+                // Only what the team saw or heard. Somebody sneaking up changes nothing here.
+                float enemy = NearestKnownEnemy(u, now);
 
                 if (st.KnifeLocked && (now >= st.KnifeUntil || enemy <= KnifeContactRange(st.Tier))) ReleaseKnife(st, rearm: true);
                 if (st.Hold != HoldKind.None && (now >= st.HoldUntil || enemy < st.HoldEnemyDist)) ReleaseHold(st);
@@ -2010,7 +2048,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 RefreshProfile(st, "late exec crunch");
                 ts.Add(u.Ctrl);
             }
-            if (ts.Count >= 2)
+            if (ts.Count >= 2 && !HasNav)
                 CommsTeam(isCt: false, "mid.exec_now", withTime: true);
         }
         else if (_curTTactic == "Fake_Hit" && !_fakeHitPivoted && _fakeHitPivotAt > 0f && now >= _fakeHitPivotAt)
@@ -2025,7 +2063,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 RefreshProfile(st, "fake hit pivot");
                 mainPack.Add(u.Ctrl);
             }
-            if (mainPack.Count >= 2)
+            if (mainPack.Count >= 2 && !HasNav)
                 CommsTeam(isCt: false, "mid.fake_pivot", withTime: true);
         }
     }
@@ -2127,10 +2165,12 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         int ctAlive = units.Count(u => u.IsCt);
         if (ctAlive == 0 || PositionOf(planter) is not { } pos) return HookResult.Continue;
 
-        float enemy = NearestEnemy(units, isCt: false, pos);
-        if (enemy is < 220f or > FakePlantMaxEnemyDist) return HookResult.Continue;
+        // A fake is for somebody who might be listening. Nobody fakes while an enemy is right in front of him.
+        if (planter.PlayerPawn.Value?.Bot?.IsEnemyVisible == true) return HookResult.Continue;
+        bool suspects = KnownAt(isCt: false, SiteNear(pos, 2500f), now) > 0;
 
-        double chance = st.Tier switch { RankTier.Low => 0.06, RankTier.Mid => 0.22, RankTier.High => 0.38, _ => 0.48 };
+        double chance = st.Tier switch { RankTier.Low => 0.04, RankTier.Mid => 0.13, RankTier.High => 0.20, _ => 0.24 };
+        if (suspects) chance *= 2.0;
         if (_tClutchActive) chance += 0.16;
         if (!Roll(Math.Min(chance, 0.80), st.Pers.FakePlayScale)) return HookResult.Continue;
 
@@ -2206,10 +2246,12 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         }
 
         if (PositionOf(defuser) is not { } pos) return HookResult.Continue;
-        float enemy = NearestEnemy(units, isCt: true, pos);
-        if (enemy is < 200f or > FakeDefuseMaxEnemyDist) return HookResult.Continue;
+        if (defuser.PlayerPawn.Value?.Bot?.IsEnemyVisible == true) return HookResult.Continue;
+        bool suspects = KnownAt(isCt: true, SiteNear(pos, 2500f), now) > 0;
 
-        double chance = st.Tier switch { RankTier.Low => 0.08, RankTier.Mid => 0.25, RankTier.High => 0.45, _ => 0.58 };
+        // Somebody is alive and could be anywhere: the tap of the bomb is there to make him show up.
+        double chance = st.Tier switch { RankTier.Low => 0.22, RankTier.Mid => 0.45, RankTier.High => 0.58, _ => 0.66 };
+        if (suspects) chance += 0.12;
         if (_ctClutchActive) chance += 0.18;
         if (st.FakeDefusesDone > 0) chance *= 0.45;
         if (!Roll(Math.Min(chance, 0.85), st.Pers.FakePlayScale))
@@ -2430,6 +2472,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (_rng.NextDouble() >= Math.Clamp(st.Pers.OverRotateChance * tierMul * tacticMul, 0.0, 0.9)) continue;
             st.RotateUntil = now + (st.Tier is RankTier.Low or RankTier.Mid ? Between(12, 18) : Between(7, 11));
             RefreshProfile(st, "over-rotation");
+            RotateTo(u.Ctrl, _contactPos);
             CommsRotate(u.Ctrl, PlaceNameNear(_contactPos, units));
         }
     }
@@ -2462,6 +2505,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (NearestEnemy(units, u.IsCt, u.Pos) > SaveEnemyDist) StartHold(st, HoldKind.Abort, 1.5f, SaveEnemyDist, walk: false);
         }
         CommsAbort(deathPos, units);
+        var plan = _plans[0];
+        if (HasNav && plan.Site.Length > 0 && !plan.Switched && listeners.Count >= 2 && RoundTimeLeft(now) > 40f) SwitchSite(plan, now, Between(8, 12));
     }
 
     // ---- post-plant and saving ----
@@ -2472,6 +2517,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _bombPlanted = true;
         _bombPlantedAt = Server.CurrentTime;
         _bombPos = PositionOf(@event.Userid);
+        DropGoals(isCt: false);
+        DropGoals(isCt: true);
         CommsBombPlanted(@event);
         _econ.NotePlant();
         SupersedeOrdersByPlant(@event.Userid);

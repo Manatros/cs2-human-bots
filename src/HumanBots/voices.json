@@ -1,0 +1,47 @@
+{
+  // Voices of Kyutai Pocket TTS (see THIRD_PARTY_NOTICES.md). pitch 1.0 = original, gain = loudness, mic = how cheap the headset sounds (0..1).
+  "port": 8123,
+  "personalities": {
+    "igl_captain": [{"voice": "george", "pitch": 1.0, "gain": 1.05, "mic": 0.2}, {"voice": "paul", "pitch": 0.98, "gain": 1.05, "mic": 0.2}, {"voice": "jane", "pitch": 0.98, "gain": 1.05, "mic": 0.2}],
+    "entry_aggro": [{"voice": "michael", "pitch": 1.06, "gain": 1.05, "mic": 0.55}, {"voice": "alba", "pitch": 1.07, "gain": 1.05, "mic": 0.5}],
+    "entry_neutral": [{"voice": "alba", "pitch": 1.03, "gain": 1, "mic": 0.35}, {"voice": "michael", "pitch": 1.0, "gain": 1, "mic": 0.4}],
+    "entry_defensive": [{"voice": "stuart_bell", "pitch": 1.0, "gain": 1, "mic": 0.3}, {"voice": "eve", "pitch": 1.0, "gain": 1, "mic": 0.3}],
+    "awper_aggro": [{"voice": "charles", "pitch": 1.08, "gain": 1, "mic": 0.4}, {"voice": "vera", "pitch": 1.03, "gain": 1, "mic": 0.4}],
+    "awper_neutral": [{"voice": "javert", "pitch": 1.05, "gain": 1, "mic": 0.3}, {"voice": "mary", "pitch": 0.98, "gain": 1, "mic": 0.3}],
+    "awper_defensive": [{"voice": "peter_yearsley", "pitch": 1.02, "gain": 0.9, "mic": 0.25}, {"voice": "charles", "pitch": 1.0, "gain": 0.9, "mic": 0.3}],
+    "rifler_aggro": [{"voice": "paul", "pitch": 1.07, "gain": 1.05, "mic": 0.5}, {"voice": "azelma", "pitch": 1.02, "gain": 1, "mic": 0.5}],
+    "rifler_neutral": [{"voice": "bill_boerst", "pitch": 1.04, "gain": 1, "mic": 0.35}, {"voice": "george", "pitch": 1.05, "gain": 1, "mic": 0.4}],
+    "rifler_defensive": [{"voice": "marius", "pitch": 0.98, "gain": 1, "mic": 0.3}, {"voice": "anna", "pitch": 0.98, "gain": 1, "mic": 0.3}],
+    "lurker_aggro": [{"voice": "marius", "pitch": 1.03, "gain": 0.95, "mic": 0.5}, {"voice": "eponine", "pitch": 1.0, "gain": 0.95, "mic": 0.5}],
+    "lurker_neutral": [{"voice": "eponine", "pitch": 0.95, "gain": 0.85, "mic": 0.4}, {"voice": "javert", "pitch": 0.98, "gain": 0.85, "mic": 0.4}],
+    "lurker_defensive": [{"voice": "caro_davy", "pitch": 0.95, "gain": 0.85, "mic": 0.45}, {"voice": "peter_yearsley", "pitch": 0.97, "gain": 0.85, "mic": 0.5}],
+    "support_aggro": [{"voice": "eve", "pitch": 1.05, "gain": 1, "mic": 0.45}, {"voice": "stuart_bell", "pitch": 1.07, "gain": 1, "mic": 0.4}],
+    "support_neutral": [{"voice": "anna", "pitch": 1.0, "gain": 1, "mic": 0.25}, {"voice": "bill_boerst", "pitch": 0.98, "gain": 1, "mic": 0.3}],
+    "support_defensive": [{"voice": "mary", "pitch": 0.97, "gain": 0.95, "mic": 0.25}, {"voice": "paul", "pitch": 0.94, "gain": 0.95, "mic": 0.3}],
+    "solo_hero": [{"voice": "michael", "pitch": 0.96, "gain": 1.1, "mic": 0.7}, {"voice": "fantine", "pitch": 1.03, "gain": 1.1, "mic": 0.6}],
+    "kd_baiter": [{"voice": "caro_davy", "pitch": 1.02, "gain": 0.9, "mic": 0.6}, {"voice": "charles", "pitch": 1.03, "gain": 0.9, "mic": 0.6}],
+    "tilt_forcer": [{"voice": "alba", "pitch": 1.1, "gain": 1.2, "mic": 0.9}, {"voice": "azelma", "pitch": 1.08, "gain": 1.15, "mic": 0.9}]
+  },
+  // Taken when a teammate already has the voice.
+  "pool": [
+    {"voice": "jane", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "vera", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "fantine", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "azelma", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "george", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "bill_boerst", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "marius", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "anna", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "michael", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "stuart_bell", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "eponine", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "paul", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "eve", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "mary", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "alba", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "charles", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "javert", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "peter_yearsley", "pitch": 1.0, "gain": 1.0, "mic": 0.35},
+    {"voice": "caro_davy", "pitch": 1.0, "gain": 1.0, "mic": 0.35}
+  ]
+}

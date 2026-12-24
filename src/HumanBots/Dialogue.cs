@@ -115,11 +115,11 @@ public sealed class DialogueEngine
     // Index = DialogueClass. A class only waits for lines of the same or a higher priority, so banter never holds back info.
     private static readonly float[] Gap1 = [0.8f, 1.4f, 3.0f, 2.2f];
     private static readonly float[] Gap2 = [0.4f, 0.8f, 1.5f, 1.4f];
-    private static readonly int[] ClassCap1 = [3, 4, 1, 6];
+    private static readonly int[] ClassCap1 = [5, 5, 1, 6];
     private static readonly int[] ClassCap2 = [8, 8, 4, 12];
     private static readonly float[] BotGap1 = [1.5f, 3.5f, 9f, 5f];
     private static readonly float[] Ttl = [3f, 6f, 2.5f, 11f];
-    private const int TacticalCap1 = 4;      // info + plans + micro per team and round on level 1
+    private const int TacticalCap1 = 7;      // info + plans + micro per team and round on level 1
     private const double Crowding = 1.5;
     private const float TurnGap = 0.9f;
     private const int MaxPending = 32;       // waiting lines per side
@@ -447,7 +447,8 @@ public sealed class DialogueEngine
     {
         if (!_bots.TryGetValue(s.Id, out var st)) return true;
         if (ChatLevel >= 2) return now - st.Last >= BotGap1[(int)cls] * 0.4f;
-        return now - st.Last >= BotGap1[(int)cls] / Math.Clamp(s.Chattiness, 0.4, 2.0) && st.Lines < (cls == DialogueClass.Info ? 4 : 3);
+        int cap = (cls == DialogueClass.Info ? 4 : 3) + ((s.Tags & Persona.Igl) != 0 ? 3 : 0); // the caller talks more
+        return now - st.Last >= BotGap1[(int)cls] / Math.Clamp(s.Chattiness, 0.4, 2.0) && st.Lines < cap;
     }
 
     private void Book(Channel ch, Speaker s, DialogueClass cls, string opening, float now)
@@ -628,7 +629,7 @@ public sealed class DialogueEngine
         bool ego = (s.Tags & Persona.Ego) != 0;
         w *= spec.Lead switch
         {
-            "igl" => (s.Tags & Persona.Igl) != 0 ? 12.0 : 1.0,
+            "igl" => (s.Tags & Persona.Igl) != 0 ? 40.0 : 1.0,
             "ego" => ego ? 3.0 : 1.0,
             "kind" => ego ? 0.3 : (s.Tags & (Persona.Support | Persona.Igl)) != 0 ? 1.6 : 1.0,
             _ => 1.0
@@ -707,6 +708,8 @@ public sealed class DialogueEngine
             foreach (var text in first.Texts)
             {
                 if (!Eligible(text, p.Req, conds)) continue;
+                // The site is known: a call that does not name it helps nobody.
+                if (p.Spec.Must is { } must && p.Req[must] != null && !text.Parts.Any(x => x.Literal == null && x.Token == must)) continue;
                 int q = QualityOf(text, ch.LastOpening, out int usedAt);
                 if (q > quality || (q == 2 && quality == 2 && usedAt >= seq)) continue;
                 if (q < quality || q == 2) { quality = q; total = 0; seq = usedAt; }

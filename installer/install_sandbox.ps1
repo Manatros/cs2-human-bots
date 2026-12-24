@@ -9,12 +9,18 @@
     Launch the sandbox exclusively via launch_offline.ps1 (-insecure +sv_lan 1).
 .PARAMETER BotImproverDir
     Unpacked CS2-Bot-Improver release (the folder that contains "addons", or a parent "csgo"/"game\csgo").
+.PARAMETER NoVoices
+    Skips the download of the AI voices (about 650 MB).
+.PARAMETER KeepNadeSystem
+    Keeps the original NadeSystem instead of HumanNades.
 #>
 [CmdletBinding()]
 param(
     [string]$SteamCs2Dir,
     [string]$SandboxDir = (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\sandbox'),
-    [string]$BotImproverDir
+    [string]$BotImproverDir,
+    [switch]$NoVoices,
+    [switch]$KeepNadeSystem
 )
 
 $ErrorActionPreference = 'Stop'
@@ -212,6 +218,10 @@ $meta = @{ sandbox = $SandboxDir; steamReadOnly = $SteamCs2Dir; created = (Get-D
 New-Item -ItemType Directory -Force -Path (Join-Path $env:LOCALAPPDATA 'cs2-human-bots') | Out-Null
 $meta | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\sandbox.json') -Encoding UTF8
 
+if (Test-Path -LiteralPath (Join-Path $csgo 'addons\counterstrikesharp\plugins')) {
+    & (Join-Path $PSScriptRoot 'install_extras.ps1') -SandboxDir $SandboxDir -NoVoices:$NoVoices -KeepNadeSystem:$KeepNadeSystem
+}
+
 Write-Host ''
 Write-Host 'Smoke checklist:'
 $checks = [ordered]@{
@@ -222,6 +232,8 @@ $checks = [ordered]@{
     'personalities.json'              = 'addons\counterstrikesharp\plugins\HumanBots\personalities.json'
     'translations'                    = 'addons\counterstrikesharp\plugins\HumanBots\translations\de.json'
     'dialogue'                        = 'addons\counterstrikesharp\plugins\HumanBots\dialogue\tactical.en.json'
+    'BotNav (bots follow site calls)' = 'addons\counterstrikesharp\plugins\BotNav\BotNav.dll'
+    'HumanNades'                      = 'addons\counterstrikesharp\plugins\NadeSystem\HUMANNADES'
 }
 $missing = 0
 foreach ($name in $checks.Keys) {
