@@ -7,6 +7,25 @@ and this project follows semantic-style versioning for releases.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
+### Added
+- New dialogue system: 5,595 English lines and 370 short conversations for 127 situations, from callouts and clutch talk to banter, all-chat and tilt.
+- Bots react to each other: praise, blame for missing trades, ignored calls, bad stats, rivalries and making up again.
+- Low ranks, mid ranks, high ranks and pros talk differently. Lines depend on personality, mood, score and what the bot has really seen.
+- `dialogue/*.json` can be extended without recompiling. `tools/lint_packs.py` checks the files.
+
+### Changed
+- Tilt changes aggression, teamwork and eco discipline by at most 8 points (before: up to 18), and not at all for pros.
+- Pistol rounds are recognized by round number instead of by money. This also affects what bots buy.
+- Bots only name an enemy position they or the kill feed could know.
+- The plugin folder now has a `dialogue` folder. Copy it together with `HumanBots.dll` when you update by hand.
+
+### Known limits
+- The new lines are English only. Players with another language see them in English.
+- With an odd `mp_maxrounds` the second pistol round is not recognized.
+- Voicelines and chat were not checked by a human player in a live match.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

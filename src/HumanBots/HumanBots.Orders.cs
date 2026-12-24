@@ -464,7 +464,7 @@ public sealed partial class HumanBotsPlugin
         {
             var id = _identities[bot.Slot];
             var plan = BuildBuyPlan(RankOf(id), id.Personality, Money(bot), loadouts[bot.Slot], buy, gotDrop: false, isHeroAk: false,
-                tilted: id.TiltLevel >= 1, out _);
+                EcoPenalty(bot.Slot, id), out _);
             ScheduleBuyPlan(_api, bot, plan);
         }
     }

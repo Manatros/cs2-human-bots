@@ -221,6 +221,7 @@ $checks = [ordered]@{
     'HumanBots.dll'                   = 'addons\counterstrikesharp\plugins\HumanBots\HumanBots.dll'
     'personalities.json'              = 'addons\counterstrikesharp\plugins\HumanBots\personalities.json'
     'translations'                    = 'addons\counterstrikesharp\plugins\HumanBots\translations\de.json'
+    'dialogue'                        = 'addons\counterstrikesharp\plugins\HumanBots\dialogue\tactical.en.json'
 }
 $missing = 0
 foreach ($name in $checks.Keys) {

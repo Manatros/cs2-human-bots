@@ -44,9 +44,10 @@
     <None Update="translations/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="personalities.json">
+    <None Update="personalities.json;dialogue/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <EmbeddedResource Include="schema.json" LogicalName="HumanBots.schema.json" />
   </ItemGroup>
 
 </Project>

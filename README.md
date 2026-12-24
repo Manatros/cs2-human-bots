@@ -174,7 +174,7 @@ CounterStrikeSharp minimum: **.NET 10**, built against `1.0.380`.
 
 Requires a CS2 Dedicated Server with [Metamod:Source](https://www.sourcemm.net/), [CounterStrikeSharp](https://github.com/roflmuffin/CounterStrikeSharp), and [ed0ard/CS2-Bot-Improver](https://github.com/ed0ard/CS2-Bot-Improver) (which bundles [XBribo/CS2-Bot-Controller](https://github.com/XBribo/CS2-Bot-Controller), `BotAimImprover`, and `NadeSystem`). For public community servers, follow [Valve's CS2 Server Guidelines](https://help.steampowered.com/en/faqs/view/07AF-502E-A104-BD4B) (HumanBots does not falsify displayed scoreboard or profile ranks).
 
-1. Copy `dist/HumanBots/` (`HumanBots.dll` + `personalities.json`) into `game/csgo/addons/counterstrikesharp/plugins/HumanBots/`; a Release ZIP layout provides the same plugin directory at `HumanBots/` in the ZIP root.
+1. Copy `dist/HumanBots/` (`HumanBots.dll`, `personalities.json`, `translations/`, `dialogue/`) into `game/csgo/addons/counterstrikesharp/plugins/HumanBots/`; a Release ZIP layout provides the same plugin directory at `HumanBots/` in the ZIP root.
 2. Add `humanbots_rank p15k` (or a mixed stack `humanbots_team_t ...`) to your server config (`server.cfg` or match config).
 3. Optional: Add custom personalities directly to `personalities.json` without recompiling — see [docs/PERSONALITIES.md](docs/PERSONALITIES.md).
 

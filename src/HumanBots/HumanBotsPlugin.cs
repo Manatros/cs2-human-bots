@@ -130,12 +130,6 @@ public sealed class BotIdentity
     // Set through humanbots_slot; not overwritten by a new team stack.
     public bool Pinned { get; set; }
     public int LossStreak { get; set; }
-    public int MatchKills { get; set; }
-    public int MatchDeaths { get; set; }
-    public int DryStreak { get; set; } // consecutive rounds with 0 kills
-    public int TiltLevel { get; set; } // 0 = composed, 1 = annoyed, 2 = full tilt
-    public int LastTiltChatRound { get; set; } = -99;
-    public int LastChatRound { get; set; } = -99;
 }
 
 public sealed class TacticArm
@@ -222,8 +216,6 @@ internal sealed class BotRoundState
     public float NextAntiFlashAt { get; set; }
 
     // Realistic per-round chat pacing & kills
-    public float LastChatAt { get; set; } = -99f;
-    public int ChatLinesThisRound { get; set; }
     public int KillsThisRound { get; set; }
 
     public int Shots { get; set; }
@@ -269,7 +261,7 @@ internal sealed class TeamBuy
 public sealed partial class HumanBotsPlugin : BasePlugin
 {
     public override string ModuleName => "HumanBots";
-    public override string ModuleVersion => "1.4.0";
+    public override string ModuleVersion => "1.5.0";
     public override string ModuleAuthor => "Manatros";
     public override string ModuleDescription => "Human-calibrated ranked CS2 bots (Premier 5k-25k, Comp S2-GE, Pro) with 19 extensible JSON personalities, macro/micro/clutch strats, realistic team callouts and per-round bandit learning.";
 
@@ -297,14 +289,12 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private string? _curTRankKey;
     private string? _curCtRankKey;
     private RankTier _tTier = RankTier.Mid;
-    private RankTier _ctTier = RankTier.Mid;
     private int _roundNo;
 
     // ---- round-scoped state, always cleared through EndRoundControl ----
     private readonly Dictionary<int, BotRoundState> _round = new();
     private readonly List<ActiveSmoke> _smokes = new();
     private readonly List<(float At, Vector3 Pos)> _tDeaths = new();
-    private readonly Dictionary<(int Attacker, int Victim), int> _roundDamage = new();
     private CssTimer? _monitor;
     private int _roundGen; // invalidates timer callbacks that belong to an older round
     private float _roundLiveAt;
@@ -335,17 +325,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private int _ctClutchVs;
     private bool _tClutchSilence;
     private bool _ctClutchSilence;
-    private bool _tBackseatUsed;
-    private bool _ctBackseatUsed;
 
     // ---- team chat & voice pacing, per round ----
-    private float _lastTeamChatT = -99f;
-    private float _lastTeamChatCt = -99f;
-    private int _teamChatCountT;
-    private int _teamChatCountCt;
     private float _lastVoiceT = -99f;
     private float _lastVoiceCt = -99f;
-    private int _lastAllChatRound = -99;
 
     // ---- combat movement & micro-play counters, per match ----
     private int _crouchDips;
@@ -476,6 +459,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         RegisterArbiter();
         RegisterCombatIntel();
         RegisterOrders();
+        CommsLoad();
         Log($"Loaded v{ModuleVersion} ({_personalities.Count} personalities, {Ranks.Count} ranks, {TTactics.Length}T/{CtTactics.Length}CT macro strats)");
     }
 
@@ -506,7 +490,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         _identities.Clear();
         _roundNo = 0;
-        _lastAllChatRound = -99;
+        CommsResetMatch();
         _crouchDips = _adStrafes = _jiggles = _wideSwings = 0;
         _fakePlants = _fakeDefuses = _fakeReloads = _reloadEvents = _triggerDiscs = _smokeFades = _antiFlashes = _clutches = 0;
         _readbackT = _readbackCt = false;
@@ -700,7 +684,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             UserId = old?.UserId,
             OriginCt = old?.OriginCt,
             LossStreak = old?.LossStreak ?? 0,
-            LastChatRound = old?.LastChatRound ?? -99,
             Pinned = true
         };
         Answer(cmd, $"[HumanBots] slot {slot} -> rank={spec.Id}, personality={pers.Id} ({pers.Name}), applies from next round");
@@ -789,7 +772,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private HookResult OnMatchEnd(EventCsWinPanelMatch @event, GameEventInfo info)
     {
         bool wasEnabled = IsEnabled;
-        if (wasEnabled) AnnounceMatchEnd();
+        if (wasEnabled) CommsMatchEnd();
         EndRoundControl();
         // New match -> fresh daily form & new character draw
         ResetMatch();
@@ -815,6 +798,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var map = Server.MapName;
         var allBots = GetBots().OrderBy(p => p.Slot).ToList();
         AssignIdentities(allBots);
+        CommsBeginRound(allBots);
 
         var bots = allBots.Where(p => p.PawnIsAlive).ToList();
         var tBots = bots.Where(b => b.Team == CsTeam.Terrorist).ToList();
@@ -825,7 +809,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var tInfo = DescribeTeam(tBots);
         var ctInfo = DescribeTeam(ctBots);
         _tTier = TierOf(tInfo.Avg.Elo);
-        _ctTier = TierOf(ctInfo.Avg.Elo);
         _roundTimeSec = ReadRoundTimeSeconds();
         _c4Timer = ReadC4Timer();
         ApplyAimCvars(avgRank);
@@ -881,7 +864,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             ActivateOrder(isCt: true);
         }
 
-        SchedulePreRoundComms(tBots, ctBots, tBuy, ctBuy);
+        CommsFreezeTime(tBots, ctBots, tBuy, ctBuy);
         PublishIglState("freeze");
         return HookResult.Continue;
     }
@@ -900,6 +883,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         if (!IsEnabled) return HookResult.Continue;
         _roundLiveAt = Server.CurrentTime;
+        CommsFreezeEnd();
         if (_funT == null && _curTTactic == "Fake_Hit")
             _fakeHitPivotAt = _roundLiveAt + Between(12.0, 18.0);
         Log($"R{_roundNo} map={Server.MapName} T={_funT ?? _curTTactic} CT={_funCt ?? _curCtTactic}");
@@ -921,9 +905,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
     {
         int w = @event.Winner;
-        bool hadTClutch = _tClutchActive;
-        bool hadCtClutch = _ctClutchActive;
-        var roundKills = _round.ToDictionary(kv => kv.Key, kv => kv.Value.KillsThisRound);
+        if (IsEnabled) CommsRoundEnd(w); // before EndRoundControl clears the round
         if (IsEnabled)
         {
             EconRoundEnd(@event);
@@ -941,13 +923,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         {
             if (!_identities.TryGetValue(bot.Slot, out var id)) continue;
             bool won = (bot.Team == CsTeam.Terrorist) == tWon;
-            int rkKills = roundKills.GetValueOrDefault(bot.Slot);
             id.LossStreak = won ? 0 : id.LossStreak + 1;
-            id.DryStreak = rkKills > 0 ? 0 : id.DryStreak + 1;
-            UpdateBotTilt(id, won, rkKills);
         }
-
-        AnnounceRoundEndReactions(allBots, tWon, hadTClutch, hadCtClutch);
 
         // A fun strat replaced the picked tactic, so its result says nothing about that arm.
         string map = Server.MapName;
@@ -958,26 +935,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         return HookResult.Continue;
     }
 
-    private void UpdateBotTilt(BotIdentity id, bool won, int roundKills)
-    {
-        var pers = id.Personality;
-        RankTier tier = TierOf(RankOf(id).Elo);
-        bool stoic = tier == RankTier.Pro || pers.Id is "igl_captain" or "support_defensive";
-
-        if (won && roundKills >= 2) { id.TiltLevel = 0; return; }
-        if (won) { id.TiltLevel = Math.Max(0, id.TiltLevel - 1); return; }
-
-        int lossThresh = pers.TiltAfterLosses > 0 ? pers.TiltAfterLosses : (stoic ? 5 : 3);
-        bool badStats = (id.MatchDeaths >= 4 && id.MatchKills == 0)
-                     || (id.MatchDeaths - id.MatchKills >= 4)
-                     || id.DryStreak >= 4;
-        int maxTilt = stoic ? 1 : 2;
-        if (id.LossStreak >= lossThresh + 2 || (id.LossStreak >= lossThresh && badStats))
-            id.TiltLevel = Math.Min(maxTilt, Math.Max(id.TiltLevel, 2));
-        else if (id.LossStreak >= lossThresh || badStats)
-            id.TiltLevel = Math.Min(maxTilt, Math.Max(id.TiltLevel, 1));
-    }
-
     private HookResult OnPlayerDisconnect(EventPlayerDisconnect @event, GameEventInfo info)
     {
         var p = @event.Userid;
@@ -985,6 +942,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         int slot = p.Slot;
         if (_round.Remove(slot, out var st)) ReleaseAll(st);
         _identities.Remove(slot);
+        CommsForget(slot);
         return HookResult.Continue;
     }
 
@@ -1001,7 +959,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         ClearRoundOrders();
         _smokes.Clear();
         _tDeaths.Clear();
-        _roundDamage.Clear();
         _roundLiveAt = 0f;
         _bombPlanted = false;
         _bombPlantedAt = 0f;
@@ -1017,9 +974,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _tClutchSlot = _ctClutchSlot = -1;
         _tClutchVs = _ctClutchVs = 0;
         _tClutchSilence = _ctClutchSilence = false;
-        _tBackseatUsed = _ctBackseatUsed = false;
-        _lastTeamChatT = _lastTeamChatCt = -99f;
-        _teamChatCountT = _teamChatCountCt = 0;
         _lastVoiceT = _lastVoiceCt = -99f;
         _cachedUnits = [];
     }
@@ -1242,14 +1196,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _ => (0f, 0f, 0.0)
     };
 
-    private static string FunCall(string fun) => fun switch
-    {
-        "Fun_P90_Rush" => "P90 rush, don't stop, don't think",
-        "Fun_Deagle_Mid" => "deagles only, all mid",
-        "Fun_Tour_De_Map" => "tour de map, everyone stick together",
-        _ => "4 stack this one, trust me"
-    };
-
     // ==================================================================
     // Team setup: profile, economy and buy plans
     // ==================================================================
@@ -1287,8 +1233,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (!_identities.TryGetValue(bot.Slot, out var id)) continue;
             var rk = RankOf(id);
             var pers = id.Personality;
-            bool tilted = id.TiltLevel >= 1 || (pers.TiltAfterLosses > 0 && id.LossStreak >= pers.TiltAfterLosses);
-            bool heavyTilt = id.TiltLevel >= 2;
+            bool tilted = IsTilted(id);
+            var mood = CommMood(bot.Slot);
 
             // Small per-round variance around the bot's consistent match character + daily form
             float roundNoise = (float)((_rng.NextDouble() - 0.5) * 6.0);
@@ -1300,8 +1246,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             float ctHoldReactMul = isCt ? 0.85f : 1.0f;
 
             // Dynamic tilt pushes bots into impatient aggression and lower teamwork.
-            float tiltAgg = heavyTilt ? 14f : (tilted ? 6f : 0f);
-            float tiltTw = heavyTilt ? -18f : (tilted ? -8f : 0f);
+            float tiltAgg = tilted ? Math.Max(6f, mood.Aggression) : mood.Aggression;
+            float tiltTw = tilted ? Math.Min(-8f, mood.Teamwork) : mood.Teamwork;
             bool isLurk = bot.Slot == roles.Lurker;
             var st = new BotRoundState
             {
@@ -1311,7 +1257,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 Pers = pers,
                 RawAgg = sideBaseAgg + pers.AggressionDelta + tiltAgg + roundNoise,
                 RawTw = rk.BaseTeamwork + pers.TeamworkDelta + tiltTw,
-                TiltSmokePush = heavyTilt ? 0.16 : (tilted ? 0.06 : 0.0),
+                TiltSmokePush = tilted ? 0.06 : 0.0,
                 BaseFocus = Math.Max(0.5f, rk.AimFocusInitial * pers.FocusScale * (1.0f - id.FormDelta)),
                 IsDecoy = roles.Decoys.Contains(bot.Slot),
                 IsLurkSplit = isLurk,
@@ -1347,7 +1293,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             _round[bot.Slot] = st;
 
             bool brokeEco = false;
-            var plan = BuildBuyPlan(rk, pers, Money(bot), loadouts[bot.Slot], buy, buy.GotDrop.Contains(bot.Slot), buy.HeroSlot == bot.Slot, tilted, out brokeEco);
+            var plan = BuildBuyPlan(rk, pers, Money(bot), loadouts[bot.Slot], buy, buy.GotDrop.Contains(bot.Slot), buy.HeroSlot == bot.Slot, EcoPenalty(bot.Slot, id), out brokeEco);
             if (brokeEco) buy.EcoBreakers.Add(bot.Slot);
             ScheduleBuyPlan(api, bot, plan);
         }
@@ -1357,7 +1303,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private TeamBuy MakeTeamBuy(List<CCSPlayerController> team, Dictionary<int, Loadout> loadouts, bool isCt, string? fun, BuyOverride buyOverride)
     {
         double avgMoney = team.Average(Money);
-        bool isPistol = avgMoney <= 900 && loadouts.Values.All(l => l.Primary == null);
+        bool isPistol = IsPistolRound(avgMoney);
         double ecoThresh = isCt ? 3550.0 : 3400.0;
         // A saved gun counts like the money it would cost, otherwise survivors drag the team into an eco.
         double avgWorth = team.Average(b => Money(b) + (loadouts[b.Slot].Primary is { } gun ? Math.Min(WeaponCost(gun), 2900) : 0));
@@ -1538,17 +1484,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             NotifyMoneyChanged(donor);
             NotifyMoneyChanged(broke);
             buy.GotDrop.Add(broke.Slot);
-            TeamChat(donor, Pick(
-                $"dropped you {(buy.IsCt ? "an M4" : "an AK")}, {broke.PlayerName}",
-                $"{broke.PlayerName} got you {(buy.IsCt ? "an M4" : "an AK")}",
-                $"here's {(buy.IsCt ? "an M4" : "an AK")} {broke.PlayerName}"), ChatPriority.High);
-            int gen = _roundGen;
-            var receiver = broke;
-            AddTimer(0.95f, () =>
-            {
-                if (gen == _roundGen && receiver.IsValid)
-                    TeamChat(receiver, Pick("ty", "thanks", "ty bro", "appreciated"), ChatPriority.Normal, cue: VoiceCue.Thanks);
-            }, TimerFlags.STOP_ON_MAPCHANGE);
+            CommsDrop(donor, broke, buy.IsCt ? "m4a1" : "ak47");
         }
     }
 
@@ -1560,7 +1496,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     }
 
     // Returns the buy aliases for this bot, or null when it should not buy anything.
-    private string? BuildBuyPlan(RankSpec rk, PersonalitySpec pers, int money, Loadout have, TeamBuy team, bool gotDrop, bool isHeroAk, bool tilted, out bool brokeEco)
+    private string? BuildBuyPlan(RankSpec rk, PersonalitySpec pers, int money, Loadout have, TeamBuy team, bool gotDrop, bool isHeroAk, double ecoPenalty, out bool brokeEco)
     {
         brokeEco = false;
         var items = new List<string>();
@@ -1595,7 +1531,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             return Plan();
         }
 
-        double effEcoDisc = Math.Clamp(rk.EcoDiscipline + pers.EcoDisciplineDelta - (tilted ? 0.30 : 0.0), 0.15, 0.99);
+        double effEcoDisc = Math.Clamp(rk.EcoDiscipline + pers.EcoDisciplineDelta - ecoPenalty, 0.15, 0.99);
         if (team.Override == BuyOverride.Eco && !pers.IgnoresTeamCalls) effEcoDisc = Math.Max(effEcoDisc, 0.95); // called by a human or the IGL
         if (team.ShouldEco)
         {
@@ -2013,6 +1949,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _arbiter.Expire(now);
         ReactToFirstContact(units, now);
         UpdateMacroTimings(units, now);
+        CommsMonitor(units, now);
 
         int tAlive = units.Count(u => !u.IsCt);
         int ctAlive = units.Count - tAlive;
@@ -2074,7 +2011,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 ts.Add(u.Ctrl);
             }
             if (ts.Count >= 2)
-                TeamCall(ts, Pick("time to hit, pop util and go!", "late exec now, group and push", "under a minute, let's execute now"), ChatPriority.High, cue: VoiceCue.Go);
+                CommsTeam(isCt: false, "mid.exec_now", withTime: true);
         }
         else if (_curTTactic == "Fake_Hit" && !_fakeHitPivoted && _fakeHitPivotAt > 0f && now >= _fakeHitPivotAt)
         {
@@ -2089,7 +2026,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 mainPack.Add(u.Ctrl);
             }
             if (mainPack.Count >= 2)
-                TeamCall(mainPack, Pick("fake sold, hit the open site now!", "they rotated, go go go!", "rotates pulled, commit now"), ChatPriority.High, cue: VoiceCue.Go);
+                CommsTeam(isCt: false, "mid.fake_pivot", withTime: true);
         }
     }
 
@@ -2150,8 +2087,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                     if (StartHold(st, HoldKind.SmokeFade, Math.Min(2.3f, timeLeft), 300f, walk: true))
                     {
                         _smokeFades++;
-                        if (_rng.NextDouble() < 0.35)
-                            TeamChat(u.Ctrl, Pick("playing smoke fade", "holding smoke edge, about to clear", "waiting on smoke fade"), ChatPriority.Low);
+                        CommsSelf(u.Ctrl, "micro.smoke_fade");
                     }
                     return;
                 }
@@ -2167,11 +2103,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (_rng.NextDouble() < push) continue;
 
             float wait = Math.Min(Between(3.5, 7.5), timeLeft);
-            if (wait > 0.5f && StartHold(st, HoldKind.Smoke, wait, SmokeEnemyDist, walk: true))
-            {
-                if (_rng.NextDouble() < 0.22)
-                    TeamChat(u.Ctrl, Pick("waiting out smoke", "smoked off, holding a sec", "respecting smoke"), ChatPriority.Low);
-            }
+            if (wait > 0.5f && StartHold(st, HoldKind.Smoke, wait, SmokeEnemyDist, walk: true)) CommsSelf(u.Ctrl, "micro.wait_smoke");
             return;
         }
     }
@@ -2227,11 +2159,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             float hold = Between(1.9, 3.1);
             StartHold(s, HoldKind.FakePlant, hold, cancelEnemyDist: 380f, walk: true);
             _fakePlants++;
-            TeamChat(bot, Pick(
-                "faking plant, holding swing",
-                "tapped bomb to bait peek",
-                "fake plant, watch push",
-                "fake planting, ready for peek"), ChatPriority.High, allowInClutch: true, cue: VoiceCue.Planting);
+            CommsFake(bot, "micro.fake_plant");
         }, TimerFlags.STOP_ON_MAPCHANGE);
 
         return HookResult.Continue;
@@ -2261,10 +2189,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (!st.StickCalled)
             {
                 st.StickCalled = true;
-                TeamChat(defuser, @event.Haskit
-                    ? Pick("sticking with kit, cover me!", "no time, sticking it!", "sticking bomb!")
-                    : Pick("no kit, sticking it!", "have to stick, cover!", "sticking defuse!"),
-                    ChatPriority.High, allowInClutch: true, cue: VoiceCue.CoverMe);
+                CommsDefuse(defuser, @event.Haskit, tight: true);
             }
             return HookResult.Continue;
         }
@@ -2275,7 +2200,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (!st.StickCalled)
             {
                 st.StickCalled = true;
-                TeamChat(defuser, Pick("sticking it now", "actually sticking, cover me"), ChatPriority.High, allowInClutch: true, cue: VoiceCue.Defusing);
+                CommsDefuse(defuser, @event.Haskit, tight: false);
             }
             return HookResult.Continue;
         }
@@ -2289,10 +2214,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (st.FakeDefusesDone > 0) chance *= 0.45;
         if (!Roll(Math.Min(chance, 0.85), st.Pers.FakePlayScale))
         {
-            if (!st.StickCalled && _rng.NextDouble() < 0.55)
+            if (!st.StickCalled)
             {
                 st.StickCalled = true;
-                TeamChat(defuser, Pick("sticking bomb, hold for me", "on bomb, sticking it"), ChatPriority.High, allowInClutch: true, cue: VoiceCue.Defusing);
+                CommsDefuse(defuser, @event.Haskit, tight: false);
             }
             return HookResult.Continue;
         }
@@ -2325,11 +2250,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             }
             s.SuppressAttackId = supId;
             _fakeDefuses++;
-            TeamChat(bot, Pick(
-                "tapped bomb, holding peek",
-                "fake defuse, ready for swing",
-                "tapping it, watch angle",
-                "faked defuse"), ChatPriority.High, allowInClutch: true, cue: VoiceCue.Defusing);
+            CommsFake(bot, "micro.fake_defuse");
         }, TimerFlags.STOP_ON_MAPCHANGE);
 
         return HookResult.Continue;
@@ -2391,8 +2312,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                     _api.SwitchBotWeapon(slot, weaponDef);
                     StartHold(s2, HoldKind.Bait, Between(1.3, 2.1), cancelEnemyDist: 320f, walk: true);
                     _fakeReloads++;
-                    if (_rng.NextDouble() < 0.45)
-                        TeamChat(b2, Pick("fake reload, baiting peek", "baited reload, holding"), ChatPriority.Low, allowInClutch: true);
+                    CommsFake(b2, "micro.fake_reload");
                 }
                 catch (Exception ex) { WarnApi("Unlock/FakeReload", slot, ex); }
             }, TimerFlags.STOP_ON_MAPCHANGE);
@@ -2436,11 +2356,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         st.NextTriggerDiscAt = now + Between(12.0, 18.0);
         _triggerDiscs++;
 
-        if (_rng.NextDouble() < 0.42)
-            TeamChat(u.Ctrl, postPlantT
-                ? Pick("hiding, playing time", "holding fire, playing bomb")
-                : Pick("trigger discipline, letting him pass", "holding fire, waiting for timing", "lurking behind, wait"),
-                ChatPriority.Normal, allowInClutch: true, cue: VoiceCue.Hold);
+        CommsSelf(u.Ctrl, "micro.trigger_discipline");
     }
 
     // ---- anti-flash reaction ----
@@ -2448,6 +2364,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private HookResult OnPlayerBlind(EventPlayerBlind @event, GameEventInfo info)
     {
         if (!IsEnabled || _api == null || _round.Count == 0) return HookResult.Continue;
+        CommsBlind(@event);
         var victim = @event.Userid;
         if (victim == null || !victim.IsValid || !victim.IsBot || !_round.TryGetValue(victim.Slot, out var st))
             return HookResult.Continue;
@@ -2468,15 +2385,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (StartSideStep(st, dir, dur * 0.75f, exitMove: 0f, dur * 0.25f, jiggle: false, ArbPriority.EmergencyReflex))
                 _antiFlashes++;
             if (now >= st.NextCrouchAt && _rng.NextDouble() < 0.45) TryCrouch(st, victim, now, ArbPriority.EmergencyReflex);
-        }
-
-        if (_rng.NextDouble() < 0.45)
-        {
-            string where = PlaceNameOf(victim);
-            string line = where.Length > 0
-                ? Pick($"full blind {where}!", $"flashed {where}, tucking", $"blind {where}!")
-                : Pick("full blind!", "flashed, falling back!", "blind!");
-            TeamChat(victim, line, ChatPriority.Normal, cue: VoiceCue.Blinded);
         }
         return HookResult.Continue;
     }
@@ -2522,10 +2430,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (_rng.NextDouble() >= Math.Clamp(st.Pers.OverRotateChance * tierMul * tacticMul, 0.0, 0.9)) continue;
             st.RotateUntil = now + (st.Tier is RankTier.Low or RankTier.Mid ? Between(12, 18) : Between(7, 11));
             RefreshProfile(st, "over-rotation");
-            string where = PlaceNameNear(_contactPos, units);
-            TeamChat(u.Ctrl, where.Length > 0
-                ? Pick($"rotating to {where}", $"helping {where}", $"coming {where}!")
-                : Pick("rotating!", "coming to help", "on my way"), ChatPriority.Normal, cue: VoiceCue.OnMyWay);
+            CommsRotate(u.Ctrl, PlaceNameNear(_contactPos, units));
         }
     }
 
@@ -2556,11 +2461,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             // Never freeze somebody who is already in a duel.
             if (NearestEnemy(units, u.IsCt, u.Pos) > SaveEnemyDist) StartHold(st, HoldKind.Abort, 1.5f, SaveEnemyDist, walk: false);
         }
-        TeamCall(listeners.Select(u => u.Ctrl), Pick(
-            "2 down, fall back and reset!",
-            "abort push, regroup and rotate",
-            "stop pushing, fall back -> other site",
-            "2 dead, cancel exec and rotate"), ChatPriority.High, cue: VoiceCue.Fallback);
+        CommsAbort(deathPos, units);
     }
 
     // ---- post-plant and saving ----
@@ -2571,12 +2472,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _bombPlanted = true;
         _bombPlantedAt = Server.CurrentTime;
         _bombPos = PositionOf(@event.Userid);
-        string sitePlace = @event.Userid != null ? PlaceNameOf(@event.Userid) : "";
+        CommsBombPlanted(@event);
         _econ.NotePlant();
         SupersedeOrdersByPlant(@event.Userid);
 
-        var ts = new List<CCSPlayerController>();
-        var cts = new List<CCSPlayerController>();
         foreach (var u in Snapshot())
         {
             if (!_round.TryGetValue(u.Slot, out var st)) continue;
@@ -2601,15 +2500,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 }
             }
             RefreshProfile(st, "bomb planted");
-            if (u.Ctrl.IsBot) { if (st.IsCt) cts.Add(u.Ctrl); else ts.Add(u.Ctrl); }
         }
-
-        if (ts.Count >= 2 && _rng.NextDouble() < 0.72)
-            TeamCall(ts, Pick("bomb down, play time!", "don't peek solo, play crossfires", "bomb planted, hold post-plant", "play bomb, let them push"), ChatPriority.High, cue: VoiceCue.BombTicking);
-        if (cts.Count >= 2 && _rng.NextDouble() < 0.75)
-            TeamCall(cts, sitePlace.Length > 0
-                ? Pick($"bomb {sitePlace}, retake together", $"group up for {sitePlace} retake", $"wait for util, retake {sitePlace}")
-                : Pick("group up, retake together", "wait for teammates, full retake", "bomb down, retake on util"), ChatPriority.High, cue: VoiceCue.Regroup);
         PublishIglState("bomb_planted");
         return HookResult.Continue;
     }
@@ -2623,25 +2514,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         int health = u.Ctrl.PlayerPawn.Value?.Health ?? 100;
         float minBombDist = health < 50 ? SaveMinBombDistHurt : SaveMinBombDist;
         if (Vector3.Distance(u.Pos, bomb) <= minBombDist || enemy < SaveEnemyDist) return;
-        if (StartHold(st, HoldKind.Save, 60f, SaveEnemyDist, walk: false))
-        {
-            TeamChat(u.Ctrl, Pick($"saving {PrettyWeapon(gun)}", "unwinnable, saving gun", "keeping rifle for next"), ChatPriority.High, allowInClutch: true, cue: VoiceCue.Fallback);
-            // Teammate occasionally roasts a K/D baiter for saving again.
-            if (st.Pers.Id == "kd_baiter" && st.Tier != RankTier.Pro && _rng.NextDouble() < 0.45)
-            {
-                var deadMate = GetBots().FirstOrDefault(b => b.IsValid && b.Slot != u.Slot && b.Team == u.Ctrl.Team && !b.PawnIsAlive);
-                if (deadMate != null)
-                {
-                    int gen = _roundGen;
-                    string saverName = u.Ctrl.PlayerName;
-                    AddTimer(1.3f, () =>
-                    {
-                        if (gen == _roundGen && deadMate.IsValid)
-                            TeamChat(deadMate, Pick($"nice bait {saverName}", $"{saverName} playing for K/D again", "bro trade once pls"), ChatPriority.Normal);
-                    }, TimerFlags.STOP_ON_MAPCHANGE);
-                }
-            }
-        }
+        if (StartHold(st, HoldKind.Save, 60f, SaveEnemyDist, walk: false)) CommsSave(u.Ctrl, gun);
     }
 
     // ---- damage, death, clutch detection, burst pacing ----
@@ -2652,11 +2525,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var victim = @event.Userid;
         if (victim == null || !victim.IsValid) return HookResult.Continue;
         var attacker = @event.Attacker;
-        if (attacker != null && attacker.IsValid && attacker.Team != victim.Team && @event.DmgHealth > 0)
-        {
-            var key = (attacker.Slot, victim.Slot);
-            _roundDamage[key] = _roundDamage.GetValueOrDefault(key) + @event.DmgHealth;
-        }
+        CommsHurt(@event);
         if (_round.TryGetValue(victim.Slot, out var st))
         {
             st.LastHurtAt = Server.CurrentTime;
@@ -2681,22 +2550,12 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var attacker = @event.Attacker;
         float now = Server.CurrentTime;
 
-        if (_identities.TryGetValue(victim.Slot, out var vicId)) vicId.MatchDeaths++;
+        CommsDeath(@event);
 
-        // One-and-done reposition rule + multi-kill / clean-shot / tilt & banter reactions!
+        // One-and-done reposition rule
         if (attacker != null && attacker.IsValid && attacker.Team != victim.Team && _round.TryGetValue(attacker.Slot, out var attSt))
         {
             attSt.KillsThisRound++;
-            if (_identities.TryGetValue(attacker.Slot, out var attId))
-            {
-                attId.MatchKills++;
-                if (attId.TiltLevel > 0 && attSt.KillsThisRound >= 2)
-                {
-                    attId.TiltLevel = 0;
-                    if (_rng.NextDouble() < 0.45)
-                        TeamChat(attacker, Pick("okay i'm awake now", "finally hitting shots", "we're so back"), ChatPriority.Low);
-                }
-            }
             // A grenade can still kill after its thrower died; a dead bot has no profile to change.
             if (attacker.PawnIsAlive && (_bombPlanted || attSt.ClutchActive || (attSt.Tier is RankTier.High or RankTier.Pro && _rng.NextDouble() < 0.45)))
             {
@@ -2704,164 +2563,45 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                     ReleaseHold(attSt);
                 attSt.RepositionUntil = now + 2.0f;
                 RefreshProfile(attSt, "one-and-done reposition");
-            }
-
-            // Realistic teammate praise on 3k+ or crisp headshot kill (respects clutch silence).
-            if (attSt.KillsThisRound >= 3 || (@event.Headshot && _rng.NextDouble() < 0.14))
-            {
-                var mate = GetBots().FirstOrDefault(b => b.Slot != attacker.Slot && b.Team == attacker.Team && b.IsValid);
-                if (mate != null)
-                {
-                    string praise = attSt.KillsThisRound >= 4 ? Pick("ace?!", "insane!!", "huge round!")
-                                  : attSt.KillsThisRound == 3 ? Pick("3k nice!", "huge", "wp bro", "clean 3k")
-                                  : Pick("ns", "nice shot", "clean");
-                    TeamChat(mate, praise, ChatPriority.Low, cue: VoiceCue.NiceShot);
-                }
-            }
-
-            // Getting knifed or killed by a pistol while holding a rifle tilts players faster & sparks all-chat banter!
-            string wShort = ShortName(@event.Weapon);
-            bool embarrassing = wShort.Contains("knife", StringComparison.OrdinalIgnoreCase)
-                             || wShort.Equals("bayonet", StringComparison.OrdinalIgnoreCase)
-                             || (Pistols.Contains(wShort) && ReadLoadout(victim).Primary is { } vp && Rifles.Contains(vp));
-            if (embarrassing && vicId != null && TierOf(RankOf(vicId).Elo) != RankTier.Pro)
-                vicId.TiltLevel = Math.Min(2, vicId.TiltLevel + 1);
-
-            if (victim.IsBot && _roundNo - _lastAllChatRound >= 2)
-            {
-                if (embarrassing && _rng.NextDouble() < 0.45)
-                    AllChatWithReply(victim, Pick("no way", "actually how", "running pistol nice game", "i'm uninstalling", "lucky af"));
-                else if (@event.Headshot && _rng.NextDouble() < 0.12)
-                {
-                    bool salty = vicId != null && (vicId.TiltLevel >= 1 || vicId.Personality.IsEgo);
-                    string line = salty
-                        ? Pick("how", "check him pc", "okay bro", "running headshot nice game", "lucky")
-                        : Pick("ns", "nice shot", "unlucky", "what a shot", "ns tbh");
-                    AllChatWithReply(victim, line);
-                }
+                if (attacker.IsBot) CommsSelf(attacker, "micro.reposition");
             }
         }
 
         RecordContact(victim, attacker);
         if (victim.Team == CsTeam.Terrorist && PositionOf(victim) is { } pos) ConsiderPushAbort(victim.Slot, pos);
 
-        HandleDeathCommsAndClutch(victim, attacker, @event.Weapon, @event.Headshot, now);
+        HandleDeathCommsAndClutch(victim, attacker, @event.Weapon, @event.Thrusmoke || @event.Penetrated > 0, now);
         if (attacker != null && attacker.IsValid && attacker.Team != victim.Team) IglFirstKill();
         return HookResult.Continue;
     }
 
-    private void HandleDeathCommsAndClutch(CCSPlayerController victim, CCSPlayerController? attacker, string weapon, bool headshot, float now)
+    private void HandleDeathCommsAndClutch(CCSPlayerController victim, CCSPlayerController? attacker, string weapon, bool wallOrSmoke, float now)
     {
         if (victim.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist)) return;
         bool victimIsCt = victim.Team == CsTeam.CounterTerrorist;
 
         var alive = Snapshot().Where(u => u.Slot != victim.Slot).ToList();
         var mates = alive.Where(u => u.IsCt == victimIsCt).ToList();
-        var foes = alive.Where(u => u.IsCt != victimIsCt).ToList();
+        int foes = alive.Count - mates.Count;
 
-        // Detect 1vX clutch transition for victim's team!
-        bool enteredClutch = false;
-        if (mates.Count == 1 && foes.Count >= 1)
+        if (mates.Count >= 2) { CommsDeathInfo(victim, attacker, weapon, wallOrSmoke); return; }
+        if (mates.Count != 1 || foes == 0 || (victimIsCt ? _ctClutchActive : _tClutchActive)) return;
+
+        // 1vX clutch: the dead give their last info, then the team stays quiet.
+        _clutches++;
+        var solo = mates[0];
+        if (victimIsCt) { _ctClutchActive = _ctClutchSilence = true; _ctClutchSlot = solo.Slot; _ctClutchVs = foes; }
+        else { _tClutchActive = _tClutchSilence = true; _tClutchSlot = solo.Slot; _tClutchVs = foes; }
+
+        if (_round.TryGetValue(solo.Slot, out var cSt))
         {
-            bool already = victimIsCt ? _ctClutchActive : _tClutchActive;
-            if (!already)
-            {
-                enteredClutch = true;
-                _clutches++;
-                var solo = mates[0];
-                if (victimIsCt) { _ctClutchActive = true; _ctClutchSlot = solo.Slot; _ctClutchVs = foes.Count; }
-                else { _tClutchActive = true; _tClutchSlot = solo.Slot; _tClutchVs = foes.Count; }
-
-                if (_round.TryGetValue(solo.Slot, out var cSt))
-                {
-                    cSt.ClutchActive = true;
-                    // Isolate duels: composed clutch pacing (T post-plant plays time, pre-plant stays patient).
-                    cSt.ClutchAgg = !victimIsCt && _bombPlanted && C4TimeLeft(now) > 12f ? -16f : -6f;
-                    cSt.ClutchTw = -10f;
-                    RefreshProfile(cSt, $"clutch 1v{foes.Count}");
-                }
-            }
+            cSt.ClutchActive = true;
+            // Isolate duels: composed clutch pacing (T post-plant plays time, pre-plant stays patient).
+            cSt.ClutchAgg = !victimIsCt && _bombPlanted && C4TimeLeft(now) > 12f ? -16f : -6f;
+            cSt.ClutchTw = -10f;
+            RefreshProfile(cSt, $"clutch 1v{foes}");
         }
-
-        // Realistic Pro-formula death info callout: [Location] + [HP/Tag] + [Weapon]
-        if (victim.IsBot && attacker != null && attacker.IsValid && attacker.Team != victim.Team)
-        {
-            bool isAwpKill = ShortName(weapon).Equals("awp", StringComparison.OrdinalIgnoreCase);
-            VoiceCue deathCue = isAwpKill ? VoiceCue.SniperWarning : VoiceCue.Contact;
-            string infoCall = FormatDeathInfo(victim, attacker, weapon);
-            if (enteredClutch)
-            {
-                string clutchTail = foes.Count == 1
-                    ? Pick("1v1, you got this", "last one, quiet now", "1v1, play it slow")
-                    : Pick($"1v{foes.Count}, quiet now", $"1v{foes.Count}, isolate fights", $"1v{foes.Count}, play time");
-                string msg = infoCall.Length > 0 ? $"{infoCall} — {clutchTail}" : clutchTail;
-                TeamChat(victim, msg, ChatPriority.ClutchHandoff, cue: VoiceCue.Clutch);
-                // Enforce realistic CS2 clutch radio silence right after the final info call!
-                if (victimIsCt) _ctClutchSilence = true; else _tClutchSilence = true;
-            }
-            else if (mates.Count >= 2 && infoCall.Length > 0)
-            {
-                double callProb = (victimIsCt ? _ctTier : _tTier) switch
-                {
-                    RankTier.Low => 0.25,
-                    RankTier.Mid => 0.45,
-                    RankTier.High => 0.65,
-                    _ => 0.78
-                };
-                if (_rng.NextDouble() < callProb) TeamChat(victim, infoCall, ChatPriority.Normal, cue: deathCue);
-            }
-        }
-        else if (enteredClutch)
-        {
-            if (victimIsCt) _ctClutchSilence = true; else _tClutchSilence = true;
-        }
-
-        // Occasional low/mid-rank solo-queue backseat slip a few seconds into a clutch (realistic humor!).
-        if (enteredClutch)
-        {
-            RankTier tier = victimIsCt ? _ctTier : _tTier;
-            bool used = victimIsCt ? _ctBackseatUsed : _tBackseatUsed;
-            if (!used && tier is RankTier.Low or RankTier.Mid && _rng.NextDouble() < 0.16)
-            {
-                var teamFlag = victimIsCt ? CsTeam.CounterTerrorist : CsTeam.Terrorist;
-                var egoDead = GetBots().FirstOrDefault(b => b.IsValid && b.Team == teamFlag && !b.PawnIsAlive
-                    && _identities.TryGetValue(b.Slot, out var bid) && bid.Personality.IsEgo);
-                if (egoDead != null)
-                {
-                    if (victimIsCt) _ctBackseatUsed = true; else _tBackseatUsed = true;
-                    int gen = _roundGen;
-                    int egoSlot = egoDead.Slot;
-                    var egoUid = egoDead.UserId;
-                    AddTimer(Between(4.0, 7.5), () =>
-                    {
-                        if (gen != _roundGen || !(victimIsCt ? _ctClutchActive : _tClutchActive)) return;
-                        var b = Utilities.GetPlayerFromSlot(egoSlot);
-                        if (b == null || !b.IsValid || !b.IsBot || b.UserId != egoUid || b.PawnIsAlive) return;
-                        TeamChat(b, Pick("watch behind you!!", "bro peek him!", "he's right there!!"), ChatPriority.ClutchHandoff);
-                    }, TimerFlags.STOP_ON_MAPCHANGE);
-                }
-            }
-        }
-    }
-
-    private string FormatDeathInfo(CCSPlayerController victim, CCSPlayerController attacker, string weapon)
-    {
-        string place = PlaceNameOf(attacker);
-        if (place.Length == 0) place = PlaceNameOf(victim);
-        int attHp = attacker.PlayerPawn.Value?.Health ?? 100;
-        int dmg = _roundDamage.GetValueOrDefault((victim.Slot, attacker.Slot));
-        string wPretty = PrettyWeapon(ShortName(weapon));
-        bool isAwp = ShortName(weapon).Equals("awp", StringComparison.OrdinalIgnoreCase);
-
-        if (isAwp && place.Length > 0)
-            return attHp <= 45 ? $"AWP {place}, {attHp} hp" : $"AWP {place}!";
-        if (place.Length > 0 && attHp is > 0 and <= 25)
-            return Pick($"1 {place}, 1 shot ({attHp} hp)", $"{place} dinked, {attHp} hp", $"1 {place}, lit {Math.Max(dmg, 100 - attHp)}");
-        if (place.Length > 0 && dmg >= 40 && attHp > 0)
-            return Pick($"1 {place}, lit {dmg}", $"1 {place}, {attHp} hp, {wPretty}", $"{place}, -{dmg}");
-        if (place.Length > 0)
-            return Pick($"1 {place}, {wPretty}", $"contact {place}", $"1 {place}");
-        return attHp is > 0 and <= 30 ? $"lit him hard, {attHp} hp" : "";
+        CommsClutch(victim, attacker, solo.Ctrl, foes, wallOrSmoke);
     }
 
     private HookResult OnWeaponFire(EventWeaponFire @event, GameEventInfo info)
@@ -3003,8 +2743,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                     st.NextWideSwingAt = now + Between(6.5, 10.5);
                     _wideSwings++;
                     bool mateNear = units.Any(m => m.Slot != u.Slot && m.IsCt == u.IsCt && Vector3.Distance(m.Pos, u.Pos) < 620f);
-                    if (mateNear && _rng.NextDouble() < 0.28)
-                        TeamChat(u.Ctrl, Pick("wide swinging, trade me", "swinging now, refrag me", "peeking wide, follow"), ChatPriority.Low);
+                    if (mateNear) CommsSelf(u.Ctrl, "micro.wide_swing");
                     return;
                 }
             }
@@ -3025,6 +2764,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (!StartSideStep(st, jDir, JiggleLeg, exitMove: -jDir, JiggleLeg, jiggle: true)) return;
         st.NextJiggleAt = now + Between(4.5, 7.5);
         _jiggles++;
+        CommsSelf(u.Ctrl, "micro.jiggle");
     }
 
     // Contact made: drop a running jiggle and start no new one during the fight.
@@ -3090,7 +2830,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         try
         {
             var raw = p.PlayerPawn.Value?.LastPlaceName;
-            return FormatPlace(raw);
+            return PlaceNames.Format(raw);
         }
         catch { return ""; }
     }
@@ -3105,47 +2845,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (d < best) { best = d; closest = u; }
         }
         return closest is { } c ? PlaceNameOf(c.Ctrl) : "";
-    }
-
-    // Converts Valve's CamelCase/underscore NAV place tokens ("BombsiteA", "TopofMid") into natural callouts ("A site", "top mid").
-    private static string FormatPlace(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return "";
-        string s = raw.Trim();
-        if (s.Equals("None", StringComparison.OrdinalIgnoreCase) || s.Equals("Unknown", StringComparison.OrdinalIgnoreCase)) return "";
-        return s switch
-        {
-            "BombsiteA" => "A site",
-            "BombsiteB" => "B site",
-            "CTSpawn" => "CT spawn",
-            "TSpawn" => "T spawn",
-            "TopofMid" or "TopMid" => "top mid",
-            "Middle" => "mid",
-            "MidDoors" => "mid doors",
-            "LongA" => "A long",
-            "ShortA" => "A short",
-            "Catwalk" => "cat",
-            "Apartments" => "apps",
-            "BDoors" => "B doors",
-            "UpperTunnel" => "upper tuns",
-            "LowerTunnel" => "lower tuns",
-            "DoubleDoors" => "double doors",
-            _ => CleanPlaceToken(s)
-        };
-    }
-
-    private static string CleanPlaceToken(string s)
-    {
-        if (s.Contains(' ')) return s;
-        s = s.Replace('_', ' ');
-        var chars = new List<char>(s.Length + 4);
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (i > 0 && char.IsUpper(c) && char.IsLower(s[i - 1])) chars.Add(' ');
-            chars.Add(c);
-        }
-        return new string(chars.ToArray()).Trim();
     }
 
     private static string PrettyWeapon(string w) => w.ToLowerInvariant() switch
@@ -3170,249 +2869,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         "fiveseven" => "Five-SeveN",
         _ => w
     };
-
-    private void SchedulePreRoundComms(List<CCSPlayerController> tBots, List<CCSPlayerController> ctBots, TeamBuy? tBuy, TeamBuy? ctBuy)
-    {
-        if (_chatLevel == 0 && !_voiceEnabled && !_allChatEnabled) return;
-        int gen = _roundGen;
-        AddTimer(0.75f, () =>
-        {
-            if (gen != _roundGen || !IsEnabled) return;
-            if (_roundNo == 1 && _allChatEnabled)
-            {
-                var greeter = tBots.Concat(ctBots).FirstOrDefault(b => b.IsValid && b.PawnIsAlive);
-                if (greeter != null && _rng.NextDouble() < 0.75) AllChat(greeter, Pick("glhf", "gl hf", "hf"));
-            }
-            AnnounceTeamPlan(tBots, isCt: false, _curTTactic, _funT, tBuy, _tTier);
-            AnnounceTeamPlan(ctBots, isCt: true, _curCtTactic, _funCt, ctBuy, _ctTier);
-        }, TimerFlags.STOP_ON_MAPCHANGE);
-    }
-
-    private void AnnounceTeamPlan(List<CCSPlayerController> team, bool isCt, string tactic, string? fun, TeamBuy? buy, RankTier tier)
-    {
-        var alive = team.Where(b => b.IsValid && b.PawnIsAlive).ToList();
-        if (alive.Count == 0) return;
-
-        if (fun != null)
-        {
-            TeamCall(alive, FunCall(fun), ChatPriority.High, cue: VoiceCue.Go);
-            return;
-        }
-
-        // Pre-round macro call probability scales with rank (Low queues are quieter/less structured; High/Pro call almost every round).
-        double callProb = _chatLevel >= 2 ? 1.0 : tier switch
-        {
-            RankTier.Low => 0.45,
-            RankTier.Mid => 0.72,
-            RankTier.High => 0.88,
-            _ => 0.95
-        };
-
-        if (_rng.NextDouble() < callProb)
-        {
-            string macroLine = MacroCall(isCt, tactic, buy, tier);
-            VoiceCue planCue = tactic switch
-            {
-                "Aggro_Rush" or "Fast_Exec" or "Aggro_Info" or "Double_Aggro" => VoiceCue.Go,
-                "Heavy_Anchor" or "Anti_Eco_Long" or "Slow_Contact" or "Passive_Retake" => VoiceCue.Hold,
-                "Gamble_Stack" or "Split_Mid" => VoiceCue.Regroup,
-                _ => VoiceCue.Go
-            };
-            TeamCall(alive, macroLine, ChatPriority.Normal, cue: planCue);
-        }
-
-        // Follow-up role/eco calls (staggered slightly so chat reads like real teammates answering the IGL).
-        int gen = _roundGen;
-        if (buy?.HeroSlot is { } heroSlot)
-        {
-            var hero = alive.FirstOrDefault(b => b.Slot == heroSlot);
-            if (hero != null)
-                AddTimer(1.5f, () => { if (gen == _roundGen && hero.IsValid) TeamChat(hero, Pick("buying hero AK, trade off me", "got hero AK, play off my contact"), ChatPriority.High, cue: VoiceCue.Go); }, TimerFlags.STOP_ON_MAPCHANGE);
-        }
-        else if (buy is { ShouldEco: true, EcoBreakers.Count: > 0 })
-        {
-            var breaker = alive.FirstOrDefault(b => b.Slot == buy.EcoBreakers[0]);
-            if (breaker != null && _rng.NextDouble() < 0.80)
-            {
-                // Strat-ignored drama: IGL or disciplined teammate calls out the eco-breaker by name, and they fire back!
-                var caller = alive
-                    .Where(b => b.Slot != breaker.Slot && _identities.TryGetValue(b.Slot, out var cid) && !cid.Personality.IgnoresTeamCalls)
-                    .OrderBy(b => _identities[b.Slot].Personality.Id == "igl_captain" ? 0 : 1)
-                    .FirstOrDefault();
-                if (caller != null && tier != RankTier.Pro)
-                {
-                    string bName = breaker.PlayerName;
-                    AddTimer(1.3f, () =>
-                    {
-                        if (gen == _roundGen && caller.IsValid)
-                        {
-                            if (_identities.TryGetValue(caller.Slot, out var cid)) cid.TiltLevel = Math.Min(2, cid.TiltLevel + 1);
-                            TeamChat(caller, Pick(
-                                $"{bName} we said ECO",
-                                $"why are you buying {bName}??",
-                                $"bro listen to the call {bName}",
-                                $"nice eco {bName}...",
-                                $"stop forcing every round {bName}"), ChatPriority.Normal, cue: VoiceCue.Negative);
-                        }
-                    }, TimerFlags.STOP_ON_MAPCHANGE);
-                    AddTimer(2.6f, () =>
-                    {
-                        if (gen == _roundGen && breaker.IsValid)
-                            TeamChat(breaker, Pick("relax i got this", "trust the deagle", "my money my buy", "watch me get 2", "i'm feeling it"), ChatPriority.Normal);
-                    }, TimerFlags.STOP_ON_MAPCHANGE);
-                }
-                else
-                {
-                    AddTimer(1.6f, () => { if (gen == _roundGen && breaker.IsValid) TeamChat(breaker, Pick("forcing this one, trust", "nah i'm buying deagle", "force buy, going in"), ChatPriority.Normal, cue: VoiceCue.Negative); }, TimerFlags.STOP_ON_MAPCHANGE);
-                }
-            }
-        }
-        else if (!isCt && tactic == "Lurk_Split")
-        {
-            var lurk = alive.FirstOrDefault(b => _round.TryGetValue(b.Slot, out var s) && s.IsLurkSplit);
-            if (lurk != null && _rng.NextDouble() < 0.70)
-                AddTimer(1.6f, () => { if (gen == _roundGen && lurk.IsValid) TeamChat(lurk, Pick("i'll lurk flank, you 4 hit", "cutting rotates, go when ready", "lurking off-site"), ChatPriority.Normal, cue: VoiceCue.Hold); }, TimerFlags.STOP_ON_MAPCHANGE);
-        }
-        else if (!isCt && tactic == "Fake_Hit")
-        {
-            var decoy = alive.FirstOrDefault(b => _round.TryGetValue(b.Slot, out var s) && s.IsDecoy);
-            if (decoy != null && _rng.NextDouble() < 0.70)
-                AddTimer(1.6f, () => { if (gen == _roundGen && decoy.IsValid) TeamChat(decoy, Pick("i'll make noise and sell the fake", "throwing fake util early, get ready to hit"), ChatPriority.Normal, cue: VoiceCue.Go); }, TimerFlags.STOP_ON_MAPCHANGE);
-        }
-
-        // Tilted teammate vents during freeze time (0-4 start, cold streak, or loss streak) + teammate reply!
-        if (tier != RankTier.Pro && _rng.NextDouble() < 0.55)
-        {
-            var tiltedBot = alive
-                .Where(b => _identities.TryGetValue(b.Slot, out var bid) && bid.TiltLevel >= 1 && _roundNo - bid.LastTiltChatRound >= 3)
-                .OrderByDescending(b => _identities[b.Slot].TiltLevel)
-                .FirstOrDefault();
-            if (tiltedBot != null && _identities.TryGetValue(tiltedBot.Slot, out var tid))
-            {
-                tid.LastTiltChatRound = _roundNo;
-                string vent = tid.MatchKills == 0 && tid.MatchDeaths >= 3
-                    ? Pick($"i'm 0-{tid.MatchDeaths}, my bullets are ghosts", "can't buy a kill today", "actually cursed this game")
-                    : tid.LossStreak >= 3
-                    ? Pick("can we play together pls", "everyone dying dry every round", "nobody trading me")
-                    : Pick("my shots aren't registering", "64 tick vibes", "so unlucky today");
-                AddTimer(2.2f, () =>
-                {
-                    if (gen != _roundGen || !tiltedBot.IsValid) return;
-                    if (!TeamChat(tiltedBot, vent, ChatPriority.Normal)) return;
-                    // Another teammate either calms them down or playfully roasts them!
-                    var responder = alive.FirstOrDefault(b => b.Slot != tiltedBot.Slot && b.IsValid);
-                    if (responder != null && _identities.TryGetValue(responder.Slot, out var rid) && _rng.NextDouble() < 0.65)
-                    {
-                        string tName = tiltedBot.PlayerName;
-                        string reply = rid.Personality.IsEgo
-                            ? Pick($"wake up {tName}", $"turn your monitor on {tName}", $"{tName} u playing on a trackpad?")
-                            : Pick("all good bro, play off me", "reset mental, totally winnable", "just throw util, we got this");
-                        AddTimer(1.5f, () => { if (gen == _roundGen && responder.IsValid) TeamChat(responder, reply, ChatPriority.Normal); }, TimerFlags.STOP_ON_MAPCHANGE);
-                    }
-                }, TimerFlags.STOP_ON_MAPCHANGE);
-            }
-        }
-    }
-
-    private void AnnounceRoundEndReactions(List<CCSPlayerController> allBots, bool tWon, bool hadTClutch, bool hadCtClutch)
-    {
-        var winners = allBots.Where(b => b.IsValid && (b.Team == CsTeam.Terrorist) == tWon).ToList();
-        var losers = allBots.Where(b => b.IsValid && (b.Team == CsTeam.Terrorist) != tWon).ToList();
-
-        // Halftime "gh" in all-chat (standard MR12 halftime at round 12)
-        if (_roundNo == 12 && _allChatEnabled && allBots.Count > 0)
-        {
-            var speaker = allBots[_rng.Next(allBots.Count)];
-            if (speaker.IsValid) AllChat(speaker, Pick("gh", "good half"));
-        }
-
-        if (winners.Count > 0)
-        {
-            bool wonClutch = tWon ? hadTClutch : hadCtClutch;
-            if (wonClutch || _rng.NextDouble() < 0.38)
-            {
-                var w = winners[_rng.Next(winners.Count)];
-                string msg = wonClutch
-                    ? Pick("CLUTCH!!", "wp!!", "huge clutch!", "lets gooo")
-                    : Pick("nice", "wp", "clean round", "gj", "good round");
-                TeamChat(w, msg, ChatPriority.Normal, cue: VoiceCue.RoundWin);
-            }
-
-            // Friendly all-chat banter after clutches or streaks (ego/aggressive bots, non-Pro tiers).
-            RankTier winTier = tWon ? _tTier : _ctTier;
-            if (winTier != RankTier.Pro && _roundNo - _lastAllChatRound >= 2)
-            {
-                var talker = winners.FirstOrDefault(b => _identities.TryGetValue(b.Slot, out var wid) && (wid.Personality.IsEgo || wid.Personality.Style == "aggressive"))
-                          ?? winners[_rng.Next(winners.Count)];
-                if (wonClutch && _rng.NextDouble() < 0.55)
-                    AllChatWithReply(talker, Pick("gn", "too easy", "sweaty", "sit down", "?", "diff", "close one"));
-                else if (_rng.NextDouble() < 0.14)
-                    AllChatWithReply(talker, Pick("is this warmup?", "wake up guys", "free elo", "too clean"));
-            }
-        }
-
-        if (losers.Count > 0)
-        {
-            bool lostClutch = tWon ? hadCtClutch : hadTClutch;
-            if (lostClutch && _rng.NextDouble() < 0.75)
-            {
-                var l = losers[_rng.Next(losers.Count)];
-                TeamChat(l, Pick("nt", "nt bro", "so close, nt", "unlucky, nt"), ChatPriority.Normal);
-            }
-            else if (_rng.NextDouble() < 0.28)
-            {
-                var l = losers[_rng.Next(losers.Count)];
-                int streak = _identities.TryGetValue(l.Slot, out var id) ? id.LossStreak : 0;
-                int tilt = id?.TiltLevel ?? 0;
-                string msg = tilt >= 2
-                    ? Pick("bro how do we lose that", "my mental is gone", "gg go next", "actually unwinnable")
-                    : streak >= 3
-                    ? Pick("reset mental, winnable", "unlucky, let's play together next", "eco and reset")
-                    : Pick("unlucky", "all good, next round", "reset, we got this");
-                TeamChat(l, msg, ChatPriority.Normal);
-            }
-        }
-    }
-
-    private void AnnounceMatchEnd()
-    {
-        if (!_allChatEnabled) return;
-        var bots = GetBots().Where(b => b.IsValid).ToList();
-        if (bots.Count == 0) return;
-        var first = bots[_rng.Next(bots.Count)];
-        AllChat(first, Pick("gg", "gg wp", "ggs", "gg close"), force: true);
-    }
-
-    private void AllChatWithReply(CCSPlayerController bot, string message)
-    {
-        if (!AllChat(bot, message)) return;
-        if (_rng.NextDouble() >= 0.45) return;
-
-        var enemyTeam = bot.Team == CsTeam.Terrorist ? CsTeam.CounterTerrorist : CsTeam.Terrorist;
-        var rival = GetBots().FirstOrDefault(b => b.IsValid && b.Team == enemyTeam);
-        if (rival == null) return;
-
-        int roundAtSend = _roundNo;
-        AddTimer(Between(1.2, 2.2), () =>
-        {
-            if (!IsEnabled || !rival.IsValid || Math.Abs(_roundNo - roundAtSend) > 1) return;
-            AllChat(rival, Pick("scoreline check", "relax it's just premier", "copium", "talk when you win a round", "?", "sure bro"), force: true);
-        }, TimerFlags.STOP_ON_MAPCHANGE);
-    }
-
-    private bool AllChat(CCSPlayerController bot, string message, bool force = false, IReadOnlyDictionary<string, string>? tokens = null)
-    {
-        if (!_allChatEnabled || string.IsNullOrWhiteSpace(message) || !bot.IsValid) return false;
-        if (!force && _roundNo - _lastAllChatRound < 2) return false;
-        _lastAllChatRound = _roundNo;
-        foreach (var p in Utilities.GetPlayers())
-        {
-            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV) continue;
-            p.PrintToChat($" {ChatColors.Default}{bot.PlayerName}: {Localize(p, message, tokens)}");
-        }
-        Log($"allchat [{bot.Team}] {bot.PlayerName}: {English(message, tokens)}");
-        return true;
-    }
 
     // Plays a verified native CS2 agent radio voiceline (sas.* / phoenix.* from pak01_dir.vpk) directly to human teammates.
     private void PlayTeamVoice(CCSPlayerController bot, VoiceCue cue, bool allowInClutch = false)
@@ -3487,112 +2943,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         VoiceCue.RoundWin => Pick("phoenix.radiobotendclean01", "phoenix.radiobotendsolid01", "phoenix.onarollbrag01", "phoenix.onarollbrag02"),
         _ => null
     };
-
-    private string MacroCall(bool isCt, string tactic, TeamBuy? buy, RankTier tier)
-    {
-        string ecoPrefix = "";
-        if (buy != null)
-        {
-            if (buy.IsPistol) ecoPrefix = Pick("pistol round — ", "pistol, ");
-            else if (buy.ShouldEco) ecoPrefix = buy.HeroSlot != null
-                ? Pick("hero AK eco — ", "eco around hero rifle, ")
-                : Pick("full eco, ", "save round — ", "eco, ");
-        }
-
-        string plan = isCt ? tactic switch
-        {
-            "Standard_Hold" => Pick("standard hold, play off contact", "default setup, don't over-rotate", "play standard, trade kills"),
-            "Passive_Retake" => Pick("play passive, stay alive for retake", "give site if needed, full retake together", "don't die solo, play retake"),
-            "Aggro_Info" => Pick("early info push, flash and spot", "fight for early map control", "push for info, fall back on contact"),
-            "Heavy_Anchor" => Pick("anchor hard, no early rotates", "hold your sites, wait for bomb", "lock sites down, don't over-rotate"),
-            "Gamble_Stack" => Pick("gamble stack one site, play close", "heavy stack, commit to the read", "stack up and trade everything"),
-            "Anti_Eco_Long" => Pick("anti-eco, hold long angles, don't push", "they're eco, play range and use util", "respect pistols, long fights only"),
-            "Double_Aggro" => Pick("two push early for info, rest anchor", "double aggro early, trade it", "pair up for early map control"),
-            _ => "standard hold"
-        } : tactic switch
-        {
-            "Default" => Pick("standard default, hold for CT pushes", "spread out default, play for picks", "default first, gather info"),
-            "Fast_Exec" => Pick("fast exec, pop util and go", "group up, fast hit on flashes", "quick execute, trade each other"),
-            "Slow_Contact" => Pick("slow contact, walk up till first duel", "no noise, play for contact", "walk in quiet, explode on contact"),
-            "Split_Mid" => Pick("take mid first, then split site", "fight mid control into split", "mid control, pinch the site"),
-            "Aggro_Rush" => Pick("fast rush, don't stop!", "full send, flash and run it down", "rush together, keep W pressed"),
-            "Fake_Hit" => Pick("fake one side, pull rotates then hit open", "make noise early, sell the fake", "utility fake then wrap"),
-            "Lurk_Split" => Pick("4 hit together, lurk cuts rotates", "main pack exec, one lurk deep", "4-1 split, lurk catches rotators"),
-            "Late_Exec" => Pick("slow default, drain util, late exec", "burn time, hit late under 40s", "condition early, late crunch"),
-            _ => "play default"
-        };
-
-        if (tier == RankTier.Low && ecoPrefix.Length == 0 && _rng.NextDouble() < 0.35)
-            return isCt ? Pick("just hold sites", "watch mid guys", "don't die early") : Pick("go together guys", "rush or default?", "let's hit fast");
-        return ecoPrefix + plan;
-    }
-
-    private bool TeamChat(CCSPlayerController bot, string message, ChatPriority priority = ChatPriority.Normal, bool allowInClutch = false, VoiceCue cue = VoiceCue.None, IReadOnlyDictionary<string, string>? tokens = null)
-    {
-        if (string.IsNullOrWhiteSpace(message) || !bot.IsValid || !_identities.TryGetValue(bot.Slot, out var id))
-            return false;
-        if (_chatLevel == 0)
-        {
-            if (cue != VoiceCue.None) PlayTeamVoice(bot, cue, allowInClutch);
-            return false;
-        }
-
-        bool isCt = bot.Team == CsTeam.CounterTerrorist;
-        if (bot.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist)) return false;
-
-        // Enforce realistic CS2 clutch radio silence for teammates!
-        bool silence = isCt ? _ctClutchSilence : _tClutchSilence;
-        int clutchSlot = isCt ? _ctClutchSlot : _tClutchSlot;
-        if (silence && priority != ChatPriority.ClutchHandoff)
-        {
-            if (!(allowInClutch && bot.Slot == clutchSlot)) return false;
-        }
-
-        float now = Server.CurrentTime;
-        _round.TryGetValue(bot.Slot, out var st);
-
-        if (_chatLevel == 1 && priority != ChatPriority.ClutchHandoff)
-        {
-            float teamGap = priority switch { ChatPriority.High => 1.2f, ChatPriority.Normal => 2.4f, _ => 5.0f };
-            float lastTeam = isCt ? _lastTeamChatCt : _lastTeamChatT;
-            int teamCount = isCt ? _teamChatCountCt : _teamChatCountT;
-            int maxTeam = priority == ChatPriority.High ? 7 : 5;
-            if (now - lastTeam < teamGap || teamCount >= maxTeam) return false;
-
-            if (st != null)
-            {
-                float botGap = (priority == ChatPriority.High ? 4.0f : 8.5f) / (float)Math.Clamp(id.Personality.CommChattiness, 0.4, 2.0);
-                int maxBot = priority == ChatPriority.High ? 3 : 2;
-                if (now - st.LastChatAt < botGap || st.ChatLinesThisRound >= maxBot) return false;
-            }
-        }
-
-        if (st != null) { st.LastChatAt = now; st.ChatLinesThisRound++; }
-        id.LastChatRound = _roundNo;
-        if (isCt) { _lastTeamChatCt = now; _teamChatCountCt++; }
-        else { _lastTeamChatT = now; _teamChatCountT++; }
-
-        foreach (var p in Utilities.GetPlayers())
-        {
-            if (p == null || !p.IsValid || p.IsBot || p.IsHLTV || p.Team != bot.Team) continue;
-            p.PrintToChat($" {ChatColors.Grey}(team) {ChatColors.Default}{bot.PlayerName}: {Localize(p, message, tokens)}");
-        }
-        if (cue != VoiceCue.None) PlayTeamVoice(bot, cue, allowInClutch);
-        Log($"chat [{bot.Team}] {bot.PlayerName}: {English(message, tokens)}");
-        return true;
-    }
-
-    // A call for the whole team: the IGL speaks if possible, otherwise the most vocal teammate off cooldown.
-    private void TeamCall(IEnumerable<CCSPlayerController> team, string message, ChatPriority priority = ChatPriority.Normal, VoiceCue cue = VoiceCue.None)
-    {
-        var speakers = team
-            .Where(b => _identities.TryGetValue(b.Slot, out var id) && !id.Personality.IgnoresTeamCalls)
-            .OrderBy(b => _identities[b.Slot].Personality.Id == "igl_captain" ? 0 : 1)
-            .ThenByDescending(b => _identities[b.Slot].Personality.CommChattiness)
-            .ToList();
-        foreach (var bot in speakers)
-            if (TeamChat(bot, message, priority, cue: cue)) return;
-    }
 
     // ==================================================================
     // Bandit learning
