@@ -6,7 +6,7 @@ internal enum LineStatus { Unknown, Blocked, Clear }
 
 internal static class VisibilityRules
 {
-    internal const float FireHoldSeconds = 0.10f;
+    internal const float FireHoldSeconds = 0.05f;
 
     internal static LineStatus Classify(float fraction, bool hit, bool startsInSolid, bool hitTarget)
     {

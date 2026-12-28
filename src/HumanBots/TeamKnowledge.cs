@@ -102,13 +102,16 @@ public sealed class TeamKnowledge(Random rng)
     // A call that really went out. enemy -1 = everything the speaker saw or heard himself.
     // passOn: he also repeats what he only knows from others ("rotate, they are B").
     // One roll per call and listener, kept for the whole contact: whoever ignores the first call about it ignores the next one as well.
-    public List<Shared> Called(int speaker, bool speakerCt, int enemy, float now, IReadOnlyList<TeamPlayer> players, bool passOn = false)
+    public List<Shared> Called(int speaker, bool speakerCt, int enemy, float now, IReadOnlyList<TeamPlayer> players, bool passOn = false, IReadOnlyDictionary<int, Belief>? selected = null)
     {
         var told = new List<Shared>();
         var listening = new Dictionary<int, bool>(); // "three B" is one call, not three
         foreach (var k in KnownTo(speaker, speakerCt, now).ToList())
         {
-            if (enemy >= 0 && k.Enemy != enemy || !k.FirstHand && !passOn) continue;
+            if (enemy >= 0 && k.Enemy != enemy) continue;
+            var evidence = k.Belief;
+            if (!passOn && (!_own.TryGetValue((speaker, k.Enemy), out evidence) || now - evidence.At > Memory)) continue;
+            if (selected != null && (!selected.TryGetValue(k.Enemy, out var saved) || saved != evidence)) continue;
             var contact = _contacts[k.Enemy].Any;
             foreach (var p in players)
             {
@@ -126,12 +129,15 @@ public sealed class TeamKnowledge(Random rng)
                 }
                 if (!die.Ok) continue;
                 float from = MathF.Max(now, die.From);
-                _told[key] = new Told(k.Belief, from);
+                _told[key] = new Told(evidence, from);
                 told.Add(new Shared(p.Slot, k.Enemy, from));
             }
         }
         return told;
     }
+
+    public Belief? Delivered(Shared s) =>
+        _told.TryGetValue((s.User, s.Enemy), out var t) && t.From == s.From ? t.Belief : null;
 
     // What he saw or heard himself, without the radar and the calls.
     public Belief? Own(int user, int enemy) => _own.TryGetValue((user, enemy), out var b) ? b : null;
@@ -155,7 +161,7 @@ public sealed class TeamKnowledge(Random rng)
             if (_own.TryGetValue((user, enemy), out var own) && now - own.At <= Memory) best = new Known(enemy, own, own.At, true);
             if (_radar.TryGetValue((user, enemy), out var die) && die.Ok && die.Contact == c.Seen.Id && now >= die.From && now - c.Sight.At <= Memory)
                 best = Merge(best, new Known(enemy, c.Sight, MathF.Max(c.Sight.At, die.From), false));
-            if (_told.TryGetValue((user, enemy), out var told) && now >= told.From && now - told.From <= Memory)
+            if (_told.TryGetValue((user, enemy), out var told) && now >= told.From && now - told.Belief.At <= Memory)
                 best = Merge(best, new Known(enemy, told.Belief, told.From, false));
             if (best is { } b) yield return b;
         }
@@ -168,7 +174,7 @@ public sealed class TeamKnowledge(Random rng)
         var (newer, older) = b.Belief.At > x.Belief.At ? (b, x) : (x, b);
         var belief = older.Belief.SeenAt > newer.Belief.SeenAt
             ? newer.Belief with { SeenPos = older.Belief.SeenPos, SeenAt = older.Belief.SeenAt } : newer.Belief;
-        return new Known(x.Enemy, belief, MathF.Max(x.LearnedAt, b.LearnedAt), x.FirstHand || b.FirstHand);
+        return new Known(x.Enemy, belief, MathF.Max(x.LearnedAt, b.LearnedAt), newer.FirstHand);
     }
 
     // The kill feed ends every search for him.

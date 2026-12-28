@@ -57,6 +57,18 @@ public sealed partial class HumanBotsPlugin
         }
         var own = new Vector2(pos.X, pos.Y);
         var way = Vector2.Normalize(v);
+        // Release an older corner immediately once passed or occluded by a closer wall so the bot switches to the next visible corner.
+        if (c.Edge is { } prevEdge)
+        {
+            float prevYaw = MathF.Atan2(prevEdge.At.Y - own.Y, prevEdge.At.X - own.X) * 180f / MathF.PI;
+            float prevFree = FreeTo(eye, prevYaw, CornerRules.Reach, eye.Z);
+            if (CornerRules.IsStaleOrPassed(own, way, prevEdge, prevFree))
+            {
+                c.Edge = null;
+                c.Cares = false;
+                c.LastAt = -99f;
+            }
+        }
         long fails = _traceFails;
         long startedCorner = System.Diagnostics.Stopwatch.GetTimestamp();
         var edge = CornerRules.Find(own, way, yaw => FreeTo(eye, yaw, CornerRules.Reach, eye.Z), out bool both);
@@ -189,10 +201,18 @@ public sealed partial class HumanBotsPlugin
     }
 
     // Degrees he looks at while he comes to a corner he cares about. null = he looks along his way.
-    private float? CornerLook(BotRoundState st, Vector3 pos, float now)
+    private float? CornerLook(BotRoundState st, Vector3 pos, Vector3 eye, Vector2 way, float now)
     {
         if (!_corners.TryGetValue(st.Slot, out var c) || !c.Cares || c.Edge is not { } e || now - c.LastAt > 0.15f || c.Door && c.Alert < 0.5f) return null; // in a door he looks at one side only if he has a reason
-        return CornerRules.LookYaw(new Vector2(pos.X, pos.Y), e, st.Skills[Skill.Crosshair], c.Dice);
+        var own = new Vector2(pos.X, pos.Y);
+        float edgeYaw = MathF.Atan2(e.At.Y - own.Y, e.At.X - own.X) * 180f / MathF.PI;
+        if (CornerRules.IsStaleOrPassed(own, way, e, FreeTo(eye, edgeYaw, CornerRules.Reach, eye.Z)))
+        {
+            c.Edge = null;
+            c.Cares = false;
+            return null;
+        }
+        return CornerRules.LookYaw(own, e, st.Skills[Skill.Crosshair], c.Dice);
     }
 
     [ConsoleCommand("humanbots_corners", "Wide angles around corners: humanbots_corners on|off|start_t|start_ct (one team only, for comparisons)")]

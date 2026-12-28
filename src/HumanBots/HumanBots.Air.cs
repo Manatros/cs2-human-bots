@@ -127,11 +127,15 @@ public sealed partial class HumanBotsPlugin
         }
         // In the air the key does nothing, but without this the next jump started in the very tick he landed in.
         jump.Held = !ground || !jump.Gate.Allows(here, speed, jump.Reason, now, st.Rank.Elo);
-        if (jump.Held && tick - jump.HeldTick >= 3)
+        if (jump.Held && tick - jump.HeldTick >= 3 && _arbiter.TryAcquire(slot, BotResource.Jump, ArbPriority.Tactics, OwnJump, 0.14f, now))
         {
             jump.HeldTick = tick;
             try { _api?.SuppressUsercmd(slot, (ulong)PlayerButtons.Jump, RealMs(0.1f)); }
             catch (Exception ex) { WarnApi("SuppressUsercmd/Jump", slot, ex); }
+        }
+        else if (!jump.Held)
+        {
+            _arbiter.Release(slot, BotResource.Jump, OwnJump);
         }
         if (ground) Unstick(slot, st, pawn, brain, jump, here, speed, now);
     }

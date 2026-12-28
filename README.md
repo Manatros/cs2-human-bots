@@ -141,6 +141,8 @@ humanbots_airmove forward                          # Speed in the air: forward, 
 humanbots_brain on                                 # Expected angles, surprise, skill profiles: on, off, start_t, start_ct
 humanbots_setups on                                # Default setups, attacks and planned grenades per map: on, off, start_t, start_ct
 humanbots_skills                                   # Strong and weak sides of every bot
+humanbots_decision_log 0                           # Shadow log arbiter preemptions, denials and atomic leases (0|1)
+humanbots_drill status                             # Repeatable offline drills: peek|trade|retake|clutch|util|eco|hold|save|load|seed|auto|off (chat: !drill ...)
 humanbots_lang auto                                # Language of bot chat and replies: auto, en, de, es, fr, ru, zh-CN, ...
 
 # Inspect or override individual bots:

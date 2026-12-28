@@ -89,4 +89,43 @@ public static class ViewRules
         }
         return best;
     }
+
+    // When a visible enemy ducks behind cover, derive the nearest visible re-peek edge beside that cover
+    // at head height so the bot holds the actual corner the enemy can re-peek from instead of flicking away
+    // or staring into the solid wall. free = ray distance in degrees up to far.
+    public static Vector3? DerivePeekCorner(Vector3 eye, Vector3 lastPeek, Func<float, float> free)
+    {
+        float far = new Vector2(lastPeek.X - eye.X, lastPeek.Y - eye.Y).Length();
+        if (far < 60f) return null;
+        float baseYaw = GazeGate.Yaw(eye, lastPeek);
+        float need = MathF.Min(far * 0.72f, far - 28f);
+        if (free(baseYaw) >= need) return lastPeek;
+        foreach (float off in new[] { 4f, 8f, 13f, 19f, 26f })
+        {
+            float left = free(baseYaw + off);
+            float right = free(baseYaw - off);
+            float best = MathF.Max(left, right);
+            if (best < need) continue;
+            float yaw = GazeGate.Wrap(left >= right ? baseYaw + off : baseYaw - off);
+            float rad = yaw * MathF.PI / 180f;
+            float dist = MathF.Min(far, best - 12f);
+            return new Vector3(eye.X + MathF.Cos(rad) * dist, eye.Y + MathF.Sin(rad) * dist, lastPeek.Z);
+        }
+        return null;
+    }
+
+    // A good hold spot has BOTH clear sight to the watched angle AND reachable cover within a short retreat step.
+    // Never tuck behind a wall where the watched angle is blocked, and avoid standing exposed in open space.
+    public const float MinCoverDist = 18f, IdealCoverMax = 155f;
+
+    public static bool IsValidHoldSpot(bool sightClear, float nearestCoverDist) =>
+        sightClear && nearestCoverDist >= MinCoverDist && nearestCoverDist <= IdealCoverMax;
+
+    public static float HoldCoverBonus(bool sightClear, float nearestCoverDist)
+    {
+        if (!sightClear) return 0f;
+        if (nearestCoverDist >= MinCoverDist && nearestCoverDist <= IdealCoverMax) return 1.35f;
+        if (nearestCoverDist <= 260f) return 1.0f;
+        return 0.72f; // exposed with no fast retreat
+    }
 }

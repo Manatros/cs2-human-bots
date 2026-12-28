@@ -12,21 +12,22 @@ public static class LookPhysics
 {
     private static readonly (int Elo, float AccelN, float StiffN, float AccelA, float StiffA)[] Curve =
     [
-        (3000,  1400f,  75f, 1800f, 100f),
-        (5000,  1800f,  95f, 2400f, 135f),
-        (10000, 2600f, 160f, 3400f, 230f),
-        (15000, 3400f, 240f, 4400f, 340f),
-        (20000, 4200f, 330f, 5400f, 460f),
-        (25000, 5000f, 420f, 6200f, 580f),
-        (32000, 6000f, 520f, 7200f, 720f),
+        (3000,  1500f,  85f,  2200f,  125f),
+        (5000,  2000f, 115f,  3000f,  185f),
+        (10000, 3000f, 195f,  4600f,  320f),
+        (15000, 4200f, 300f,  6600f,  490f),
+        (20000, 5600f, 430f,  8800f,  680f),
+        (25000, 7000f, 560f, 11000f,  860f),
+        (32000, 8400f, 700f, 13200f, 1040f),
     ];
 
     // Use effective stiffness k/m in the native spring. The controller exposes acceleration,
     // stiffness and damping but no angular velocity setter. Enforce travel time before shot one.
+    // Calibrated against human Mirage 64 Hz reaction_bench (flick median 469 ms vs prior bot 727 ms).
     private static readonly (float Mass, float Speed, float F0, float F1)[] Handling =
     [
-        (1.40f, 210, 45, 32), (1.28f, 260, 42, 30), (1.15f, 330, 36, 27),
-        (1f, 400, 32, 24), (0.88f, 470, 28, 21), (0.78f, 530, 24, 18), (0.68f, 600, 20, 16)
+        (1.30f, 290, 24, 18), (1.18f, 370, 20, 16), (1.04f, 490, 15, 13),
+        (0.92f, 620, 11, 10), (0.82f, 740,  8,  8), (0.74f, 860,  7,  6), (0.66f, 980, 5, 5)
     ];
 
     internal static (float Mass, float Speed, float F0, float F1) Profile(int elo)
@@ -40,14 +41,20 @@ public static class LookPhysics
             float.Lerp(a.F0, b.F0, t), float.Lerp(a.F1, b.F1, t));
     }
 
-    internal static float Reaction(float old) => Math.Clamp(old * 0.9f, 0.01f, 0.285f);
+    internal static float Reaction(float old) => Math.Clamp(old * 0.78f, 0.01f, 0.255f);
     internal static float Width(float distance) => Math.Clamp(2 * MathF.Atan2(12, MathF.Max(1, distance)) * 180 / MathF.PI, 0.5f, 8);
-    internal static float Travel(int elo, float degrees, float width)
+    // Fire cone accounts for both target angular width and the bot's own rank aim-focus offset so bots do not
+    // freeze waiting for <2 deg while CCSBot intentionally aims 3.8..6.5 deg off-center at contact start.
+    internal static float ConeRadius(float width, float focusDeg = 0f) =>
+        Math.Clamp(MathF.Max(2.5f, width * 0.75f + MathF.Max(0f, focusDeg) * 0.55f), 2.5f, 8.5f);
+
+    internal static float Travel(int elo, float degrees, float width, float focusDeg = 0f)
     {
-        float arc = degrees - width / 2;
-        if (arc <= 0) return 0;
+        float cone = ConeRadius(width, focusDeg);
+        float arc = degrees - cone;
+        if (arc <= 0f) return 0f;
         var p = Profile(elo);
-        return MathF.Max(arc / p.Speed, (p.F0 + p.F1 * MathF.Log2(1 + degrees / width)) / 1000);
+        return MathF.Max(arc / p.Speed, (p.F0 + p.F1 * MathF.Log2(1f + degrees / MathF.Max(width, 1f))) / 1000f);
     }
 
     // Seconds from the contact to the first shot. The engine reports an enemy after the reaction time, so that part is over already.
@@ -58,20 +65,20 @@ public static class LookPhysics
     // The crosshair was slower than planned: the finger still waits until it is there. arrived < 0 = not there yet.
     internal static bool HoldTrigger(float now, float arrived, float click) => arrived < 0f || now - arrived < click;
 
-    internal const float LongestAim = 0.85f; // after that he shoots wherever he looks
+    internal const float LongestAim = 0.26f; // after that he shoots wherever he looks
 
-    internal static bool AwaitCone(float error, float width, float elapsed, bool panic) =>
-        !panic && elapsed < LongestAim && error > MathF.Max(2, width / 2);
+    internal static bool AwaitCone(float error, float width, float elapsed, bool panic, float focusDeg = 0f) =>
+        !panic && elapsed < LongestAim && error > ConeRadius(width, focusDeg);
 
-    // Linear critical damping (2*sqrt(k)) PLUS braking-saturation damping (k*sqrt(55/accel)) so even a 175 deg turn
-    // under bounded acceleration stops with <2 deg overshoot and zero orbital spin at 64 Hz.
+    // Linear critical damping (2*sqrt(k)) PLUS braking-saturation damping (k*sqrt(48/accel)) so even a 175 deg turn
+    // under bounded acceleration stops with <3 deg overshoot and zero orbital spin at 64 Hz without overdamping 20k+.
     public const float NormalZeta = 1.05f;
     public const float AttackZeta = 1.03f;
 
     public static float SafeDamping(float stiffness, float accel, float zeta = 1.05f)
     {
         float linear = 2f * zeta * MathF.Sqrt(MathF.Max(1f, stiffness));
-        float brake = stiffness * MathF.Sqrt(55f / MathF.Max(500f, accel));
+        float brake = stiffness * MathF.Sqrt(48f / MathF.Max(500f, accel));
         return MathF.Max(linear, brake);
     }
 
@@ -88,14 +95,14 @@ public static class LookPhysics
     // Stiffness is bounded against acceleration first so the damping clamp never undercuts SafeDamping.
     public static LookSpring EnforceSafe(float accelN, float stiffN, float dampN, float accelA, float stiffA, float dampA)
     {
-        accelN = Math.Clamp(accelN, 1200f, 6400f);
-        accelA = Math.Clamp(accelA, 1500f, 7600f);
-        float maxStiffN = MathF.Min(580f, 80f / MathF.Sqrt(55f / accelN));
-        float maxStiffA = MathF.Min(780f, 90f / MathF.Sqrt(55f / accelA));
+        accelN = Math.Clamp(accelN, 1200f, 9200f);
+        accelA = Math.Clamp(accelA, 1500f, 14000f);
+        float maxStiffN = MathF.Min(1100f, 105f / MathF.Sqrt(48f / accelN));
+        float maxStiffA = MathF.Min(1600f, 115f / MathF.Sqrt(48f / accelA));
         stiffN = Math.Clamp(stiffN, 60f, maxStiffN);
         stiffA = Math.Clamp(stiffA, 80f, maxStiffA);
-        dampN = Math.Clamp(MathF.Max(dampN, SafeDamping(stiffN, accelN, NormalZeta)), 16f, 80f);
-        dampA = Math.Clamp(MathF.Max(dampA, SafeDamping(stiffA, accelA, AttackZeta)), 18f, 90f);
+        dampN = Math.Clamp(MathF.Max(dampN, SafeDamping(stiffN, accelN, NormalZeta)), 16f, 105f);
+        dampA = Math.Clamp(MathF.Max(dampA, SafeDamping(stiffA, accelA, AttackZeta)), 18f, 115f);
         return new LookSpring(accelN, stiffN, dampN, accelA, stiffA, dampA);
     }
 

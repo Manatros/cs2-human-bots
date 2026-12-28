@@ -1,4 +1,5 @@
 using System.Globalization;
+using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Timers;
@@ -54,6 +55,7 @@ internal sealed class BotNavState
     public Lineup? Lineup;               // Throw
     public float ThrowAt, ThrownAt;
     public string Reason = "";
+    public float CheckedAt;              // defuse_check: when clear LOS to the bomb was first confirmed empty
     public float Until = float.MaxValue; // Spot: how long he stays there
     public BotNavState? After;           // Spot: the goal he had before
 }
@@ -67,7 +69,11 @@ public sealed partial class HumanBotsPlugin
     private readonly Dictionary<int, BotNavState> _nav = new();
     // What every single player knows about living enemies.
     private readonly TeamKnowledge _know = new(new Random());
+    private readonly CtBombIntel _ctBombIntel = new();
     private readonly HashSet<int> _contactReacted = new();
+    private readonly HashSet<int> _tEscapingBomb = new();
+    private float _nextWeaponScanAt;
+    private readonly Dictionary<(int Speaker, string Place), Dictionary<int, Belief>> _countEvidence = new();
     private readonly HashSet<(int Side, string Place)> _countCalled = new();
     private readonly int[,] _siteStreak = new int[2, 2]; // rounds in a row on [side, site]
     private CssTimer? _navTimer;
@@ -95,8 +101,12 @@ public sealed partial class HumanBotsPlugin
         ResetSetups();
         ResetPositionsForRound();
         _know.Clear();
+        _ctBombIntel.Reset();
+        _tEscapingBomb.Clear();
+        _nextWeaponScanAt = 0f;
         _contactReacted.Clear();
         _countCalled.Clear();
+        _countEvidence.Clear();
         _plans[0] = new SidePlan();
         _plans[1] = new SidePlan();
     }
@@ -389,9 +399,35 @@ public sealed partial class HumanBotsPlugin
             }
             if (nav.Mode == NavMode.Throw && now >= nav.Until) { AbortThrow(slot, nav, stuck: nav.Holding || now - nav.ProgressAt > 3f, now); continue; }
             if (now >= nav.Until || nav.Mode == NavMode.Spot && _bombPlanted && st.IsCt) { LeaveSpot(slot, nav, now); continue; }
+            if (now < st.FireAvoidUntil && Vector3.Distance(nav.Goal, st.FireAvoidPos) < 210f) { DropGoal(slot); continue; }
             if (now < nav.ResumeAt || now < nav.DelayUntil) { nav.ProgressAt = now; continue; }
 
             float dist = Vector3.Distance(pos, nav.Goal);
+            // T checking a defuse sound: once he achieves clear LOS to the bomb and confirms nobody is on it (CT faked),
+            // glance briefly then fall back to his afterplant cover spot so he stays ready for the next tap.
+            // Never retreat if a CT is actually defusing (e.g. crouched or inside smoke where IsEnemyVisible has not fired yet).
+            if (nav is { Mode: NavMode.Go, Reason: "defuse_check" } && _bombPos is { } bombPos && dist <= 550f)
+            {
+                bool ctDefusing = Utilities.GetPlayers().Any(p => p.IsValid && p.PawnIsAlive && p.Team == CsTeam.CounterTerrorist && p.PlayerPawn.Value?.IsDefusing == true);
+                if (!ctDefusing && this.CheckObjectiveLine(slot, bombPos + Vector3.UnitZ * 28f).ToString() == nameof(ObjectiveFallback.Clear))
+                {
+                    if (bot.PlayerPawn.Value?.Bot is { } checkBrain)
+                        NativeLook(checkBrain, bombPos + Vector3.UnitZ * 36f, 0.8f, LookHigh, now);
+                    if (nav.CheckedAt <= 0f) nav.CheckedAt = now;
+                    else if (now - nav.CheckedAt >= 0.40f)
+                    {
+                        if (DefuseRules.ShouldRetreatAfterEmptyCheck(st.Rank.Elo, C4TimeLeft(now), nav.After != null))
+                        {
+                            st.PlantAgg = _tClutchActive ? -14f : -8f;
+                            RefreshProfile(st, "fake defuse confirmed");
+                            LeaveSpot(slot, nav, now);
+                        }
+                        else DropGoal(slot);
+                        continue;
+                    }
+                }
+                else nav.CheckedAt = 0f;
+            }
             if (nav.Mode == NavMode.Go && !st.IsCt && bot.PlayerPawn.Value?.InBombZone == true && CarriesBomb(bot)) { DropGoal(slot); continue; }
             if (nav.Mode is NavMode.Post or NavMode.Throw) dist = FlatDistance(pos, nav.Goal);
             if (nav.Mode == NavMode.Tether)
@@ -405,7 +441,21 @@ public sealed partial class HumanBotsPlugin
             if (SetupRules.Arrived(nav.Mode, dist, nav.StopAt, nav.Holding, now - nav.ProgressAt))
             {
                 nav.ProgressAt = now; // standing where he should is not being stuck
-                if (nav.Mode == NavMode.Go) { DropGoal(slot); continue; }
+                if (nav.Mode == NavMode.Go)
+                {
+                    if (nav.Reason == "upgrade_gun")
+                    {
+                        // Drop cheaper primary right over the upgraded ground weapon so CS2 auto-equips it.
+                        var load = ReadLoadout(bot);
+                        if (load.PrimaryDef > 0 && _api != null)
+                        {
+                            try { _api.SwitchBotWeapon(slot, load.PrimaryDef); bot.DropActiveWeapon(); }
+                            catch { }
+                        }
+                    }
+                    DropGoal(slot);
+                    continue;
+                }
                 if (!nav.Holding)
                 {
                     nav.Issued = nav.Holding = true;
@@ -444,6 +494,56 @@ public sealed partial class HumanBotsPlugin
             $"bot_nav_setgoal {slot} {(int)nav.Goal.X} {(int)nav.Goal.Y} {(int)nav.Goal.Z} {nav.Route}"));
     }
 
+    // Immediate fire escape: drops any BotNav hold/post that traps the bot in a molotov and steps toward open ground away from the flames.
+    private void EscapeFire(BotRoundState st, CCSPlayerController bot, float now)
+    {
+        if (PositionOf(bot) is not { } pos || bot.PlayerPawn.Value is not { IsValid: true } pawn) return;
+        // Drop BotNav goals so RunGoals does not walk the bot right back into the same 7-second fire.
+        if (_nav.TryGetValue(st.Slot, out var nav) && nav.Mode is NavMode.Post or NavMode.Stage or NavMode.Spot or NavMode.Throw or NavMode.Go)
+            DropGoal(st.Slot);
+        ReleaseCrouch(st);
+        ReleaseBrake(st);
+        ReleaseSideStep(st);
+        StopQuietWalk(st);
+
+        // Locate nearest active inferno center (or fall back to current burning coordinates).
+        Vector3 fireCenter = pos;
+        float nearest = 280f;
+        try
+        {
+            foreach (var inf in Utilities.FindAllEntitiesByDesignerName<CInferno>("inferno"))
+            {
+                if (inf is not { IsValid: true, AbsOrigin: { } o }) continue;
+                var at = new Vector3(o.X, o.Y, o.Z);
+                float d = Vector3.Distance(pos, at);
+                if (d < nearest) { nearest = d; fireCenter = at; }
+            }
+        }
+        catch { }
+
+        st.FireAvoidPos = fireCenter;
+        st.FireAvoidUntil = now + 7.2f;
+        if (now < st.NextFireEscapeAt || !CanStep(bot)) return;
+
+        var away = new System.Numerics.Vector2(pos.X - fireCenter.X, pos.Y - fireCenter.Y);
+        float baseYaw = away.LengthSquared() >= 100f
+            ? MathF.Atan2(away.Y, away.X) * 180f / MathF.PI
+            : GazeGate.Wrap(pawn.EyeAngles.Y + 180f);
+
+        float bestYaw = baseYaw;
+        float bestRoom = -1f;
+        foreach (float offset in new[] { 0f, 55f, -55f, 110f, -110f, 180f })
+        {
+            float cand = GazeGate.Wrap(baseYaw + offset);
+            float room = NoTrace ? (offset == 0f ? 90f : 0f) : FreeBody(pos, cand, 110f, pawn);
+            if (room > bestRoom) { bestRoom = room; bestYaw = cand; }
+            if (offset == 0f && room >= 85f) break;
+        }
+        float rad = bestYaw * MathF.PI / 180f;
+        StartStep(st, pawn, new System.Numerics.Vector2(MathF.Cos(rad), MathF.Sin(rad)), 0.45f, now);
+        st.NextFireEscapeAt = now + 0.50f;
+    }
+
     // ==================================================================
     // Running the plan
     // ==================================================================
@@ -458,7 +558,12 @@ public sealed partial class HumanBotsPlugin
             if (plan.Site.Length > 0 && SiteCenter(plan.Site) is { } c && Vector3.Distance(u.Pos, c) < SiteZone) plan.AtSite.Add(u.Slot);
             if (plan.Fake.Length > 0 && SiteCenter(plan.Fake) is { } f && Vector3.Distance(u.Pos, f) < SiteZone + 250f) plan.AtFake.Add(u.Slot);
         }
-        if (_bombPlanted && _roundLiveAt > 0f && now - _bombPlantedAt > 3f) ContactNades(now, "retake");
+        if (_bombPlanted && _roundLiveAt > 0f && now - _bombPlantedAt > 3f)
+        {
+            ContactNades(now, "retake");
+            ConsiderTBombEscape(units, now);
+        }
+        ConsiderWeaponUpgrades(units, now, roundOver: false);
         if (!HasNav || _bombPlanted || _roundLiveAt <= 0f) return;
         ContactNades(now, "contact");
         FillGap(units, now);
@@ -472,6 +577,7 @@ public sealed partial class HumanBotsPlugin
         RunAttack(units, now);
         ConsiderCtRotation(units, now);
         FetchDroppedBomb(units);
+        UpdateCtDroppedBomb(units, now);
     }
 
     private void RunAttack(List<Unit> units, float now)
@@ -646,6 +752,7 @@ public sealed partial class HumanBotsPlugin
     private void BombPickedUp(CCSPlayerController? p)
     {
         _fetcher = -1;
+        // Never leak an unobserved T pickup directly to CTs! CTs only learn the bomb is gone when a CT visually checks the spot.
         if (!HasNav || p is not { IsValid: true, IsBot: true } || _bombPlanted || !_round.ContainsKey(p.Slot)) return;
         var plan = _plans[0];
         if (!plan.Shared && _roundLiveAt > 0f)
@@ -658,6 +765,218 @@ public sealed partial class HumanBotsPlugin
         }
         if (plan.Site.Length == 0 || _roundLiveAt <= 0f) { DropGoal(p.Slot); return; }
         SetGoal(p.Slot, plan.Site, plan.Gone ? NavMode.Go : NavMode.Stage, plan.Gone ? Between(150, 350) : Between(1350, 1900), 1);
+    }
+
+    // Locates the actual landed CWeaponC4 entity on the ground (accounts for flight/bounce after drop/death).
+    private static Vector3? FindGroundC4Position()
+    {
+        try
+        {
+            foreach (var ent in Utilities.FindAllEntitiesByDesignerName<CBasePlayerWeapon>("weapon_c4"))
+            {
+                if (ent is not { IsValid: true } || ent.OwnerEntity.Raw != uint.MaxValue) continue;
+                if (ent.AbsOrigin is { } o) return new Vector3(o.X, o.Y, o.Z);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    // Strict fair CT dropped-bomb intelligence: CTs only react when a living CT visually spots the C4 on the ground
+    // (or witnesses the carrier die), and drop the guard plan if a CT visually sees the spot is now empty.
+    private void UpdateCtDroppedBomb(List<Unit> units, float now)
+    {
+        var groundC4 = FindGroundC4Position();
+        var cts = units.Where(u => u.IsCt && u.Ctrl.IsBot && _round.ContainsKey(u.Slot)).ToList();
+        if (cts.Count == 0) return;
+
+        var listeners = cts.Select(c => (c.Slot, CommsRules.ProfileOf(CommsRules.LevelOf(_round[c.Slot].Rank.Elo)).Delay)).ToList();
+
+        // 1) Check if any CT visually sees the actual landed C4 inside a human FOV (< 65 deg) with clear LOS.
+        if (groundC4 is { } c4Pos)
+        {
+            foreach (var u in cts)
+            {
+                if (Vector3.Distance(u.Pos, c4Pos) > 1650f || EyeYawOf(u.Ctrl) is not { } yaw) continue;
+                if (MathF.Abs(GazeGate.Wrap(GazeGate.Yaw(u.Pos, c4Pos) - yaw)) > 65f) continue;
+                if (CheckObjectiveLine(u.Slot, c4Pos + Vector3.UnitZ * 10f) != LineStatus.Clear) continue;
+                bool wasConfirmed = _ctBombIntel.State == CtBombIntelState.ConfirmedOnGround;
+                _ctBombIntel.WitnessDroppedBomb(u.Slot, c4Pos, now, listeners);
+                if (!wasConfirmed)
+                {
+                    Log($"ct_bomb_spotted slot={u.Slot} at={SetupRules.Describe(c4Pos)}");
+                    TeamChat(u.Ctrl, Pick("bomb is down here!", "found the bomb, rotating to guard", "C4 down, play bomb!"), ChatPriority.High);
+                }
+                break;
+            }
+        }
+        else if (_ctBombIntel.State != CtBombIntelState.None)
+        {
+            // 2) Bomb was picked up by Ts: CTs only learn it's gone when a CT visually inspects the believed spot.
+            var believed = _ctBombIntel.BelievedPos;
+            foreach (var u in cts)
+            {
+                if (Vector3.Distance(u.Pos, believed) > 950f || EyeYawOf(u.Ctrl) is not { } yaw) continue;
+                if (MathF.Abs(GazeGate.Wrap(GazeGate.Yaw(u.Pos, believed) - yaw)) > 60f) continue;
+                if (CheckObjectiveLine(u.Slot, believed + Vector3.UnitZ * 10f) != LineStatus.Clear) continue;
+                _ctBombIntel.WitnessEmptySpot(now);
+                foreach (var c in cts)
+                    if (_nav.TryGetValue(c.Slot, out var n) && n.Reason == "guard_c4") DropGoal(c.Slot);
+                return;
+            }
+        }
+
+        // 3) Assign cover-aware CT guards for CTs who have received the intel (after rank comms delay).
+        var informed = new List<(int Slot, Vector3 Pos, bool Stubborn)>();
+        Vector3 targetC4 = default;
+        bool confirmed = false;
+        foreach (var u in cts)
+        {
+            if (_ctBombIntel.KnownTo(u.Slot, now) is not { } intel) continue;
+            targetC4 = intel.Pos;
+            confirmed = intel.State == CtBombIntelState.ConfirmedOnGround;
+            informed.Add((u.Slot, u.Pos, _round[u.Slot].Stubborn));
+        }
+        if (informed.Count == 0) return;
+
+        int elo = TeamElo(true);
+        foreach (var (slot, primary) in BombIntelRules.SelectBombGuards(informed, targetC4, elo))
+        {
+            if (_nav.TryGetValue(slot, out var cur) && cur.Reason == "guard_c4" && Vector3.Distance(cur.Goal, targetC4) < 600f) continue;
+            if (cur is { Mode: NavMode.Throw }) continue;
+            var u = cts.First(c => c.Slot == slot);
+            // Primary guard holds from cover with sight to C4; secondary CTs hold approach angles.
+            Vector3 guardSpot = targetC4;
+            if (_book != null)
+            {
+                float maxR = primary ? 650f : 950f;
+                var cover = _book.Spots.Values
+                    .Where(s =>
+                    {
+                        float d = Vector3.Distance(s.Pos, targetC4);
+                        return !_unreachable.Contains(s.Id) && d >= 220f && d <= maxR;
+                    })
+                    .OrderBy(s => Vector3.Distance(s.Pos, u.Pos))
+                    .FirstOrDefault();
+                if (cover != null) guardSpot = cover.Pos;
+            }
+            if (cur is { Issued: true }) Release(slot, cur);
+            _nav[slot] = new BotNavState
+            {
+                Mode = NavMode.Post,
+                Goal = guardSpot,
+                StopAt = primary ? 120f : 260f,
+                Route = 1,
+                Reason = "guard_c4",
+                ProgressAt = now,
+                Until = now + (confirmed ? 24f : 10f),
+                Spot = new HoldSpot("guard_c4", SiteNear(targetC4, 1800f), guardSpot, [targetC4], "passive", 0)
+            };
+        }
+    }
+
+    // Terrorists sprint away from the planted bomb before detonation when no CT can defuse, preserving rifles/economy.
+    private void ConsiderTBombEscape(List<Unit> units, float now)
+    {
+        if (!_bombPlanted || _bombPos is not { } bomb || !HasNav) return;
+        float c4Left = C4TimeLeft(now);
+        var cts = units.Where(u => u.IsCt).ToList();
+        bool anyCtCanDefuse = cts.Any(ct =>
+        {
+            bool kit = ct.Ctrl.PlayerPawn.Value?.ItemServices is CCSPlayer_ItemServices items && items.HasDefuser;
+            float approach = Vector3.Distance(ct.Pos, bomb) / 240f;
+            return DefuseRules.HasTime(c4Left, approach, kit);
+        });
+        foreach (var u in units)
+        {
+            if (u.IsCt || !u.Ctrl.IsBot || !_round.TryGetValue(u.Slot, out var st) || _tEscapingBomb.Contains(u.Slot)) continue;
+            var pawn = u.Ctrl.PlayerPawn.Value;
+            if (pawn is not { IsValid: true }) continue;
+            int hp = pawn.Health;
+            int armor = pawn.ArmorValue;
+            int val = BombIntelRules.WeaponValue(ReadLoadout(u.Ctrl).Primary);
+            float dist = Vector3.Distance(u.Pos, bomb);
+            if (!BombIntelRules.ShouldEscapeExplosion(dist, c4Left, hp, armor, cts.Count, anyCtCanDefuse, val)) continue;
+
+            _tEscapingBomb.Add(u.Slot);
+            ReleaseHold(st);
+            if (_nav.TryGetValue(u.Slot, out var old)) Release(u.Slot, old);
+            // Pick a safe point far from the bomb (prefer T spawn or opposite bombsite).
+            Vector3 escapeGoal = _cr.Spawn[0] is { } tSpawn && Vector3.Distance(tSpawn, bomb) > 1500f
+                ? tSpawn
+                : SiteCenter(OtherSite(_plantedSite.Length > 0 ? _plantedSite : SiteNear(bomb, 2500f))) ?? (u.Pos + Vector3.Normalize(u.Pos - bomb) * 1500f);
+            _nav[u.Slot] = new BotNavState
+            {
+                Mode = NavMode.Go,
+                Goal = escapeGoal,
+                StopAt = 180f,
+                Route = 3, // retreat route
+                Reason = "escape_c4",
+                ProgressAt = now,
+                Until = now + c4Left + 2f
+            };
+            // Pull knife to outrun the blast faster (human habit).
+            if (_api != null && NearestKnownEnemy(u, now) > 550f)
+                LockWeapon(st, LockTarget.Slot3, ArbPriority.Objective, OwnKnife, c4Left, () => ReleaseKnife(st, rearm: true));
+            Log($"t_escape_bomb slot={u.Slot} c4_left={c4Left:0.1} dist={dist:0} val={val}");
+        }
+    }
+
+    // Safe weapon upgrades & team-drop pickups during round-end win time or calm late-round moments.
+    private void ConsiderWeaponUpgrades(List<Unit> units, float now, bool roundOver)
+    {
+        if (!HasNav || !roundOver && now < _nextWeaponScanAt) return;
+        _nextWeaponScanAt = now + 2.5f;
+        var ground = new List<(string Name, Vector3 Pos, int Val)>();
+        try
+        {
+            foreach (var w in Utilities.FindAllEntitiesByDesignerName<CBasePlayerWeapon>("weapon_"))
+            {
+                if (w is not { IsValid: true } || w.OwnerEntity.Raw != uint.MaxValue || w.AbsOrigin is not { } o) continue;
+                string shortName = ShortName(w.DesignerName);
+                int val = BombIntelRules.WeaponValue(shortName);
+                if (val >= 1050) ground.Add((shortName, new Vector3(o.X, o.Y, o.Z), val));
+            }
+        }
+        catch { return; }
+        if (ground.Count == 0) return;
+
+        foreach (var u in units)
+        {
+            if (!u.Ctrl.IsBot || !_round.TryGetValue(u.Slot, out var st) || this.IsObjectiveBusy(u.Slot)) continue;
+            if (!roundOver && (st.Hold != HoldKind.None || _nav.TryGetValue(u.Slot, out var cur) && cur.Mode is NavMode.Throw or NavMode.Go)) continue;
+            string? own = ReadLoadout(u.Ctrl).Primary;
+            float enemy = roundOver ? float.MaxValue : NearestKnownEnemy(u, now);
+            bool teammateNeeds = units.Any(m => m.IsCt == u.IsCt && m.Slot != u.Slot && ReadLoadout(m.Ctrl).Primary == null);
+            var best = ground
+                .Where(g =>
+                {
+                    float d = Vector3.Distance(u.Pos, g.Pos);
+                    if (!BombIntelRules.ShouldPickupUpgrade(own, g.Name, d, enemy, roundOver, teammateNeeds)) return false;
+                    // Strict fair sight check: bots only notice ground weapons within sight (or right at their feet < 140u).
+                    if (d > 140f)
+                    {
+                        if (EyeYawOf(u.Ctrl) is not { } yaw || MathF.Abs(GazeGate.Wrap(GazeGate.Yaw(u.Pos, g.Pos) - yaw)) > 75f) return false;
+                        if (CheckObjectiveLine(u.Slot, g.Pos + Vector3.UnitZ * 8f) != LineStatus.Clear) return false;
+                    }
+                    return true;
+                })
+                .OrderByDescending(g => g.Val)
+                .FirstOrDefault();
+            if (best.Val == 0) continue;
+            if (_nav.TryGetValue(u.Slot, out var existing) && existing.Reason == "upgrade_gun") continue;
+            if (existing is { Issued: true }) Release(u.Slot, existing);
+            _nav[u.Slot] = new BotNavState
+            {
+                Mode = NavMode.Go,
+                Goal = best.Pos,
+                StopAt = 48f,
+                Route = 1,
+                Reason = "upgrade_gun",
+                ProgressAt = now,
+                Until = now + 4.5f
+            };
+        }
     }
 
     private void RotateTo(CCSPlayerController bot, Vector3 contact)
@@ -739,17 +1058,17 @@ public sealed partial class HumanBotsPlugin
 
     // The comms side reports a line that really went out. enemySlot -1 = the speaker shares everything he knows at first hand.
     // A CT who calls his rotation also passes on what he only knows from others. Dead players may still talk about what they saw.
-    private void NoteCalled(int speakerSlot, int enemySlot, float now)
+    private void NoteCalled(int speakerSlot, int enemySlot, float now, Dictionary<int, Belief>? selected = null)
     {
         if (_round.Count == 0 || Utilities.GetPlayerFromSlot(speakerSlot) is not { IsValid: true } speaker
             || speaker.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist)) return;
         bool isCt = speaker.Team == CsTeam.CounterTerrorist;
-        if (speaker.PawnIsAlive)
+        if (selected == null && speaker.PawnIsAlive)
             foreach (var e in _cachedUnits) // what he sees this very moment
                 if (e.IsCt != isCt && e.Ctrl is { IsValid: true, PawnIsAlive: true } && CommSees(speaker, e.Ctrl) && ConfirmedSight(speaker, e.Ctrl) && PositionOf(e.Ctrl) is { } at)
                     _know.Witness(speakerSlot, e.Slot, e.IsCt, at, now, seen: true);
-        bool passOn = enemySlot < 0 && isCt && _plans[1].Rotated.Contains(speakerSlot);
-        var heeding = _know.Called(speakerSlot, isCt, enemySlot, now, ListenersIn(_cachedUnits), passOn);
+        bool passOn = selected == null && enemySlot < 0 && isCt && _plans[1].Rotated.Contains(speakerSlot);
+        var heeding = _know.Called(speakerSlot, isCt, enemySlot, now, ListenersIn(_cachedUnits), passOn, selected);
         foreach (var s in heeding) TellNades(s, speakerSlot, now);
 
         // "Rotate B" moves the ones who listen, not only those who could have worked it out themselves.
@@ -765,8 +1084,14 @@ public sealed partial class HumanBotsPlugin
     // HumanNades has its own eyes and ears per bot. This only tells it who may use what somebody else saw.
     private void TellNades(in Shared s, int speaker, float now)
     {
-        if (HasHumanNades(ModuleDirectory))
-            Server.ExecuteCommand(string.Create(CultureInfo.InvariantCulture, $"bot_nades_tell {s.User} {speaker} {s.Enemy} {(int)(MathF.Max(0f, s.From - now) * 1000f)}"));
+        if (!HasHumanNades(ModuleDirectory)) return;
+        string payload = "";
+        if (speaker >= 0)
+        {
+            if (_know.Delivered(s) is not { } b) return;
+            payload = FormattableString.Invariant($" {b.Pos.X:R} {b.Pos.Y:R} {b.Pos.Z:R} {b.At:R} {(b.Seen ? 1 : 0)}");
+        }
+        Server.ExecuteCommand(FormattableString.Invariant($"bot_nades_tell {s.User} {speaker} {s.Enemy} {(int)MathF.Ceiling(MathF.Max(0f, s.From - now) * 1000f)}{payload}"));
     }
 
     // Enemies near a site as far as this one bot knows.
@@ -810,12 +1135,13 @@ public sealed partial class HumanBotsPlugin
         foreach (var u in units)
         {
             if (!u.Ctrl.IsBot || !_round.ContainsKey(u.Slot)) continue;
-            var groups = _know.KnownTo(u.Slot, u.IsCt, now).Where(k => k.Belief.Seen && now - k.Belief.SeenAt < 2.5f)
-                .GroupBy(k => PlaceNameOf(Utilities.GetPlayerFromSlot(k.Enemy))).Where(g => g.Key.Length > 0 && g.Count() >= 2 && g.Any(k => k.FirstHand));
+            var groups = _know.KnownTo(u.Slot, u.IsCt, now).Where(k => k.FirstHand && k.Belief.Seen && now - k.Belief.SeenAt < 2.5f)
+                .GroupBy(k => PlaceAt(k.Belief.SeenPos)).Where(g => g.Key.Length > 0 && g.Count() >= 2);
             foreach (var g in groups.ToList())
             {
                 int side = SideIndex(u.IsCt);
                 if (!_countCalled.Add((side, g.Key))) continue;
+                _countEvidence[(u.Slot, g.Key)] = g.ToDictionary(k => k.Enemy, k => k.Belief);
                 _cr.Contact[side] = true;
                 Comm(new DialogueRequest("info.count", u.IsCt) { SpeakerId = u.Slot, Who = Who.Alive }.With(Token.Place, g.Key).With(Token.N, g.Count()));
             }

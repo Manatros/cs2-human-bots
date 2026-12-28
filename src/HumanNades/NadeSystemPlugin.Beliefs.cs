@@ -159,7 +159,20 @@ public partial class NadeSystemPlugin : BasePlugin
         float now = Server.CurrentTime, from = now + Math.Max(0, v[3]) / 1000f;
         var key = (v[0], (uint)(v[2] + 1)); // entity index = slot + 1
         if (v[1] < 0) _radar[key] = new RadarGrant(from, now);
-        else if (KnownTo(v[1], team: 0).TryGetValue(key.Item2, out var b)) _told[key] = (b, from);
+        else
+        {
+            var listener = Utilities.GetPlayerFromSlot(v[0]);
+            var speaker = Utilities.GetPlayerFromSlot(v[1]);
+            var enemy = Utilities.GetPlayerFromSlot(v[2]);
+            if (listener is not { IsValid: true, TeamNum: 2 or 3 } || speaker is not { IsValid: true }
+                || enemy is not { IsValid: true } || speaker.TeamNum != listener.TeamNum || enemy.TeamNum != 5 - listener.TeamNum) return;
+            var data = new float[5];
+            if (info.ArgCount != 10) return;
+            for (int i = 0; i < data.Length; i++)
+                if (!float.TryParse(info.GetArg(i + 5), NumberStyles.Float, CultureInfo.InvariantCulture, out data[i]) || !float.IsFinite(data[i])) return;
+            if (data[3] > now || from - data[3] > 6f) return;
+            _told[key] = (new Belief(data[0], data[1], data[2], data[3], data[4] == 1, listener.TeamNum), from);
+        }
     }
 
     // The newest thing one player can use per enemy. team 0 = only what is his own or was told.
@@ -171,7 +184,7 @@ public partial class NadeSystemPlugin : BasePlugin
             if (key.Slot == slot || b.Team == team && (_ears.Count == 0
                 || b.Seen && _radar.TryGetValue((slot, key.Enemy), out var radar) && now >= radar.From)) Add(key.Enemy, b);
         foreach (var (key, told) in _told)
-            if (key.Slot == slot && now >= told.From) Add(key.Enemy, told.Belief);
+            if (key.Slot == slot && told.Belief.Team == team && now >= told.From && now - told.Belief.At <= 6f) Add(key.Enemy, told.Belief);
         return known;
 
         void Add(uint enemy, Belief b)

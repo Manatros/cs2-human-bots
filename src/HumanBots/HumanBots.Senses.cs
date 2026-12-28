@@ -28,7 +28,13 @@ public sealed partial class HumanBotsPlugin
         "IsNoticable_AlwaysTrue",
         "AttackState_SkipSniperSpreadCheck",
         "AttackState_SkipZoomFireShortcut",
-        "AttackState_SkipSteadyFireShortcut"
+        "AttackState_SkipSteadyFireShortcut",
+        // §5.3 A/B proven: these 5 BotAI dodge/approach overrides caused ~3x more pathfinder standing spins (1044 vs 347).
+        "AttackState_DodgeChance100_Always",
+        "Vision_AlwaysWatchApproachPoints",
+        "Vision_ApproachBody_SkipSkillCheck",
+        "Vision_ApproachBody_SkipHidingSpotCheck",
+        "Vision_AlwaysEnterApproachBody"
     ];
 
     private sealed class SensePatch

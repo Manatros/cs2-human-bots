@@ -39,6 +39,11 @@ Check(VisibilityRules.AimDepth(new(120, 0, 18), Vector3.UnitX) == 120 &&
         LookPhysics.Profile(32000).Mass < 1 && LookPhysics.Reaction(0.15f) < 0.15f, "weighted aim and shorter reaction");
     Check(LookPhysics.AwaitCone(12, width, 0.2f, false) && !LookPhysics.AwaitCone(1, width, 0.2f, false)
         && !LookPhysics.AwaitCone(12, width, 0.2f, true), "cone entry and panic");
+    // Fire cone widens with rank AimFocusInitial so bots do not freeze waiting for <2 deg while aiming 3.8..6.5 deg off-center.
+    Check(LookPhysics.ConeRadius(width, 3.8f) > 3.0f && !LookPhysics.AwaitCone(3.1f, width, 0.05f, false, 3.8f), "20k focus cone does not deadlock trigger");
+    Check(LookPhysics.ConeRadius(width, 6.5f) > LookPhysics.ConeRadius(width, 3.8f) && LookPhysics.ConeRadius(width, 0.9f) == 2.5f, "fire cone scales with focus and floors at 2.5 deg");
+    Check(LookPhysics.Travel(20000, 3.0f, width, 3.8f) == 0f && LookPhysics.Travel(20000, 18f, width, 3.8f) > 0f, "20k micro-error inside focus cone skips travel delay");
+    Check(LookPhysics.LongestAim <= 0.40f, "longest aim fallback stays responsive");
     // ---- first reaction, then the way of the crosshair, then the finger ----
     // The old rule took the longest of the parts, so a turn of 90 degrees hid the click completely.
     foreach (int elo in new[] { 5000, 15000, 32000 })
@@ -446,6 +451,13 @@ Check(onBest is > 10000 and < 20000, $"mostly the best habit angle, sometimes th
     Check(NadeSystem.HumanNadeRules.FlashHurtsTeam(4f, 0, 0) && NadeSystem.HumanNadeRules.FlashHurtsTeam(4f, 0, 3f) && !NadeSystem.HumanNadeRules.FlashHurtsTeam(3f, 0, 5f) && !NadeSystem.HumanNadeRules.FlashHurtsTeam(2f, 0, 0), "nor does he blind himself for nothing");
     Check(NadeSystem.HumanNadeRules.ReleaseOrigin(eye, new Vector3(40, 0, 64)) == new Vector3(40, 0, 64), "exact lineup kept within 52u");
     Check(NadeSystem.HumanNadeRules.ReleaseOrigin(eye, new Vector3(80, 0, 64)) == eye, "far release clamped to bot hand");
+    Check(NadeSystem.HumanNadeRules.IsHarmfulHandRange("smoke", 90, 0, 0) && !NadeSystem.HumanNadeRules.IsHarmfulHandRange("molotov", 90, 0, 0) && NadeSystem.HumanNadeRules.IsHarmfulHandRange("molotov", 40, 0, 0), "molotov and HE require tighter exact lineup radius");
+    var origin = new Vector3(0, 0, 0);
+    Check(!NadeSystem.HumanNadeRules.IsHarmfulLandingSafe("molotov", new Vector3(150, 0, 0), origin, Vector3.Zero, []), "rejects self-molotov at feet");
+    Check(!NadeSystem.HumanNadeRules.IsHarmfulLandingSafe("molotov", new Vector3(320, 0, 0), origin, new Vector3(240, 0, 0), []), "rejects 1G molotov when running into landing zone");
+    Check(!NadeSystem.HumanNadeRules.IsHarmfulLandingSafe("he", new Vector3(600, 0, 0), origin, Vector3.Zero, [new Vector3(520, 0, 0)]), "rejects HE landing on teammate");
+    Check(NadeSystem.HumanNadeRules.IsHarmfulLandingSafe("molotov", new Vector3(700, 0, 0), origin, Vector3.Zero, [new Vector3(100, 0, 0)]), "allows safe distant molotov");
+    Check(NadeSystem.HumanNadeRules.IsHarmfulLandingSafe("smoke", new Vector3(50, 0, 0), origin, Vector3.Zero, []), "smoke exempt from harmful self-damage check");
 
     // Verify all extracted human demo angle files parse cleanly via AngleMemory.Load().
     string anglesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/HumanBots/angles"));
@@ -713,7 +725,13 @@ Check(ViewRules.ClearEnough(1000f, 90f, yaw => yaw > 92f ? 1000f : 100f) && !Vie
     know.Witness(2, 7, true, new(500, 0, 0), 10.2f, seen: true);
     know.Look(10.2f, [new(1, false, new CommsProfile(0, 0, 0, 1, 1, 0f))]);
     var both = know.KnownTo(1, false, 10.3f).Single();
-    Check(both is { FirstHand: true, Belief.Seen: true } && know.Own(1, 7) is { SeenAt: < 0f } && know.Own(2, 7) is { SeenAt: > 10f }, "heard by himself and seen by a mate is not seen by himself");
+    Check(both is { FirstHand: false, Belief.Seen: true } && know.Own(1, 7) is { SeenAt: < 0f } && know.Own(2, 7) is { SeenAt: > 10f }, "heard by himself and seen by a mate is not seen by himself");
+
+    Check(GazeGate.KeepPeek(1f, true, true, false), "hold through one-second re-peek");
+    Check(!GazeGate.KeepPeek(1f, true, false, false), "release after moving behind cover");
+    Check(!GazeGate.KeepPeek(0.1f, false, true, false), "release after death");
+    Check(!GazeGate.KeepPeek(0.2f, true, true, true), "urgent action interrupts re-peek");
+    Check(!GazeGate.KeepPeek(1.5f, true, true, false), "expire stale angle");
 
     // ---- speed in the air ----
     Vector2 Fly(Vector2 start, float viewYaw, bool strict, float run = 0f, int ticks = 40)
@@ -865,6 +883,122 @@ foreach (int elo in new[] { 5000, 15000, 25000 })
         float good = CornerRules.LookYaw(default, edge, 1f, dice), wall = MathF.Atan2(40, 300) * 180f / MathF.PI;
         Check(good < wall && good > wall - 8f, $"the crosshair waits on the open side of the edge: {good:0.0} next to {wall:0.0}");
     }
+    Check(!CornerRules.IsStaleOrPassed(default, way, edge, 305f), "visible corner ahead is still active");
+    Check(CornerRules.IsStaleOrPassed(new(320, 0), way, edge, 300f), "passed corner behind bot is released immediately");
+    Check(CornerRules.IsStaleOrPassed(default, way, edge, 150f), "corner occluded by closer wall is released immediately");
+}
+
+// ---- §5.4 ResourceArbiter atomic leases, Jump/Crouch/Throw, shadow trace ----
+{
+    var arb = new ResourceArbiter();
+    var traces = new List<string>();
+    arb.Trace = traces.Add;
+    int lostCount = 0;
+    BotResource[] throwSet = [BotResource.Throw, BotResource.View, BotResource.Weapon, BotResource.Fire];
+    Check(arb.TryAcquireSet(1, throwSet, ArbPriority.Combat, "nade_throw", 1.5f, 10f, () => lostCount++), "atomic throw set acquires all 4 resources");
+    Check(!arb.TryAcquire(1, BotResource.View, ArbPriority.Tactics, "gaze", 1f, 10.2f), "lower priority view denied during throw");
+    // Atomic set blocked by Objective must NOT partially preempt any other resource
+    Check(arb.TryAcquire(1, BotResource.Fire, ArbPriority.Objective, "objective", 3f, 10.3f), "objective preempts throw fire");
+    Check(lostCount == 1, "onLost callback fires once when atomic set is preempted");
+    Check(!arb.TryAcquireSet(1, throwSet, ArbPriority.Combat, "nade_throw2", 1.5f, 10.4f), "atomic throw set denied when Fire is held by Objective");
+    Check(arb.OwnerOf(1, BotResource.Throw, 10.4f) == "nade_throw", "failed atomic acquire leaves existing leases untouched");
+    Check(arb.TryAcquire(1, BotResource.Crouch, ArbPriority.Combat, "crouch", 0.5f, 10.5f), "crouch resource is independent of movement");
+    Check(arb.TryAcquire(1, BotResource.Jump, ArbPriority.Tactics, "jump_gate", 0.2f, 10.5f), "jump resource acquired cleanly");
+    arb.Expire(15f);
+    Check(arb.Snapshot().Count == 0 && traces.Count > 0, "all expired leases cleared and shadow trace recorded events");
+}
+
+// ---- §5.5 TeamClearMemory isolation, trust, sector splitting, teammate entry, re-peek edge & cover holds ----
+{
+    var mem = new TeamClearMemory();
+    var roomA = new Vector3(500, 500, 0);
+    mem.MarkCleared(isCt: true, slot: 1, roomA, now: 10f);
+    Check(mem.IsTrustedClear(isCt: true, viewerSlot: 1, roomA, now: 15f, rankElo: 5000, trustRoll: 0.99f), "bot trusts own recent room clear");
+    Check(!mem.IsTrustedClear(isCt: false, viewerSlot: 6, roomA, now: 11f, rankElo: 30000, trustRoll: 0f), "strict team isolation: T never sees CT cleared room");
+    Check(mem.IsTrustedClear(isCt: true, viewerSlot: 2, roomA, now: 18f, rankElo: 22000, trustRoll: 0.5f), "high-rank CT trusts teammate clear call");
+    Check(!mem.IsTrustedClear(isCt: true, viewerSlot: 2, roomA, now: 18f, rankElo: 5000, trustRoll: 0.5f), "low-rank CT does not blindly trust expired/teammate clear");
+    mem.InvalidateNear(isCt: true, roomA + new Vector3(100, 0, 0), 300f, now: 19f);
+    Check(!mem.IsTrustedClear(isCt: true, viewerSlot: 1, roomA, now: 19.1f, rankElo: 25000, trustRoll: 0f), "enemy threat invalidates cleared room for that team");
+
+    var holdPos = new Vector3(0, 0, 0);
+    var angleA = new Vector3(600, 0, 0);
+    var angleB = new Vector3(0, 600, 0);
+    mem.ReportSector(isCt: true, slot: 1, holdPos, 0f, angleA, now: 20f, confirmedLastEnemy: false);
+    Check(mem.IsAngleCoveredByTeammate(isCt: true, viewerSlot: 2, holdPos + new Vector3(100, 40, 0), angleA, now: 20.5f, rankElo: 18000, confirmedLastEnemy: false), "high-rank splits sectors when teammate watches same angle");
+    Check(!mem.IsAngleCoveredByTeammate(isCt: true, viewerSlot: 2, holdPos + new Vector3(100, 40, 0), angleA, now: 20.5f, rankElo: 18000, confirmedLastEnemy: true), "confirmed last enemy allows double-holding the same angle");
+    Check(!mem.IsAngleCoveredByTeammate(isCt: true, viewerSlot: 2, holdPos + new Vector3(100, 40, 0), angleB, now: 20.5f, rankElo: 18000, confirmedLastEnemy: false), "orthogonal angle is uncovered");
+    Check(!mem.IsAngleCoveredByTeammate(isCt: false, viewerSlot: 6, holdPos + new Vector3(100, 40, 0), angleA, now: 20.5f, rankElo: 25000, confirmedLastEnemy: false), "sector reports never cross teams");
+
+    var entryCalm = TeamClearMemory.EvaluateTeammateEntry(10f, 300f, expectingEnemy: false, composureSkill: 0.5f, roll: 0f);
+    Check(entryCalm.DropAngle && !entryCalm.StartleShot, "calm teammate crossing drops angle without shooting");
+    var entryTense = TeamClearMemory.EvaluateTeammateEntry(10f, 300f, expectingEnemy: true, composureSkill: 0.1f, roll: 0.01f);
+    Check(entryTense.DropAngle && entryTense.StartleShot, "rare startle misfire possible at low composure when tense");
+    var entryPro = TeamClearMemory.EvaluateTeammateEntry(10f, 300f, expectingEnemy: true, composureSkill: 0.95f, roll: 0.03f);
+    Check(entryPro.DropAngle && !entryPro.StartleShot, "high composure avoids startle shot at 3% roll");
+
+    // Re-peek corner derivation when enemy ducks behind cover
+    var eye = new Vector3(0, 0, 64);
+    var hiddenHead = new Vector3(500, 0, 64);
+    var derived = ViewRules.DerivePeekCorner(eye, hiddenHead, yaw => MathF.Abs(GazeGate.Wrap(yaw)) < 6f ? 220f : 550f);
+    Check(derived != null && MathF.Abs(GazeGate.Wrap(GazeGate.Yaw(eye, derived.Value))) is >= 7f and <= 15f, "derives nearest visible re-peek edge beside cover");
+    Check(ViewRules.IsValidHoldSpot(true, 90f) && !ViewRules.IsValidHoldSpot(false, 90f) && !ViewRules.IsValidHoldSpot(true, 320f), "hold spot requires clear sight AND reachable cover");
+}
+
+// ---- §5.6 Fair CT Dropped C4, Clutch Gamble, T Bomb Escape, Safe Weapon Upgrades ----
+{
+    var c4Intel = new CtBombIntel();
+    var c4Landed = new Vector3(1200, -400, 0);
+    Check(c4Intel.KnownTo(1, 10f) == null, "CTs have zero knowledge of global bomb drop before sight");
+    c4Intel.WitnessDroppedBomb(ctSlot: 1, c4Landed, now: 20f, ctListeners: [(1, 0f), (2, 1.5f)]);
+    Check(c4Intel.KnownTo(1, 20.1f) is { State: CtBombIntelState.ConfirmedOnGround }, "witness CT knows landed C4 immediately");
+    Check(c4Intel.KnownTo(2, 20.5f) == null && c4Intel.KnownTo(2, 21.6f) != null, "teammate CT learns dropped C4 only after comms delay");
+    c4Intel.WitnessEmptySpot(now: 24f);
+    Check(c4Intel.KnownTo(1, 24.1f) == null, "seeing empty spot clears C4 intel without leaking T location");
+
+    var guards = BombIntelRules.SelectBombGuards([(1, new(1100, -400, 0), false), (2, new(400, -400, 0), false), (3, new(-800, 200, 0), false)], c4Landed, 18000);
+    Check(guards.Count == 2 && guards[0] == (1, true), "nearest CT guards C4, 1 rotates, 3rd stays anchor");
+
+    Check(BombIntelRules.ClutchGambleChance(20000, 2) > BombIntelRules.ClutchGambleChance(5000, 2), "higher rank clutches gamble sites more deliberately");
+    Check(BombIntelRules.ShouldEscapeExplosion(distToBomb: 300f, c4Left: 6.0f, hp: 100, armor: 100, ctAlive: 0, anyCtCanDefuse: false, weaponValue: 2700), "T escapes un-defusable bomb with rifle");
+    Check(!BombIntelRules.ShouldEscapeExplosion(distToBomb: 300f, c4Left: 12.0f, hp: 100, armor: 100, ctAlive: 1, anyCtCanDefuse: true, weaponValue: 2700), "T stays to defend while CT can still defuse");
+    Check(BombIntelRules.ShouldPickupUpgrade("mac10", "ak47", 250f, 1800f, roundOver: false, teammateNeedsDrop: false), "upgrades mac10 to ak47 safely");
+    Check(!BombIntelRules.ShouldPickupUpgrade("mac10", "ak47", 250f, 500f, roundOver: false, teammateNeedsDrop: false), "refuses suicidal weapon upgrade near enemy");
+}
+
+// ---- §5.7 Real Human-Rule Grenade Kinematics & Buy-Zone Enforcement ----
+{
+    Check(NadeSystem.HumanNadeRules.CanAcquireForThrow(ownsRealGrenade: true, inBuyZone: false, roundElapsedSec: 65f), "carried grenade can always be thrown");
+    Check(!NadeSystem.HumanNadeRules.CanAcquireForThrow(ownsRealGrenade: false, inBuyZone: false, roundElapsedSec: 65f), "cannot conjure unowned grenade outside buy time");
+    Check(NadeSystem.HumanNadeRules.CanAcquireForThrow(ownsRealGrenade: false, inBuyZone: true, roundElapsedSec: 5f), "legal buy inside buyzone during buytime");
+    var levelThrow = NadeSystem.HumanNadeRules.ComputeThrowInput(new Vector3(665f, 0f, 117f)); // ~-10 deg out => ~0 deg aim pitch
+    Check(levelThrow.Mode == NadeSystem.HumanNadeRules.ThrowMode.Left && MathF.Abs(levelThrow.AimPitch) < 1.5f, $"level left-click kinematics inverted cleanly: {levelThrow}");
+    var underhand = NadeSystem.HumanNadeRules.ComputeThrowInput(new Vector3(180f, 0f, 30f));
+    Check(underhand.Mode == NadeSystem.HumanNadeRules.ThrowMode.Right, $"underhand throw classified as Right: {underhand}");
+    var jumpThrow = NadeSystem.HumanNadeRules.ComputeThrowInput(new Vector3(620f, 0f, 520f));
+    Check(jumpThrow.Mode == NadeSystem.HumanNadeRules.ThrowMode.JumpLeft, $"high-velocity upward throw classified as JumpLeft: {jumpThrow}");
+    foreach (var mode in new[] { NadeSystem.HumanNadeRules.ThrowMode.Left, NadeSystem.HumanNadeRules.ThrowMode.Medium, NadeSystem.HumanNadeRules.ThrowMode.Right, NadeSystem.HumanNadeRules.ThrowMode.JumpLeft })
+    {
+        var orig = new NadeSystem.HumanNadeRules.ThrowInput(-25f, 40f, mode);
+        var back = NadeSystem.HumanNadeRules.ComputeThrowInput(NadeSystem.HumanNadeRules.PredictVelocity(orig));
+        Check(back.Mode == mode && MathF.Abs(back.AimPitch - orig.AimPitch) < 1.0f && MathF.Abs(GazeGate.Wrap(back.AimYaw - orig.AimYaw)) < 1.0f,
+            $"kinematics roundtrip {mode}: orig={orig} back={back}");
+    }
+}
+
+// ---- §5.9 DrillSession isolation, fixed vs random seeds, saved starts, post-attempt hints ----
+{
+    var drill = new DrillSession();
+    drill.Start(DrillKind.Peek, fixedSeed: 4242);
+    drill.SetSeedMode(DrillSeedMode.Fixed);
+    var drillRng = new Random(1);
+    Check(drill.BeginAttempt(drillRng) == 4242 && drill.BeginAttempt(drillRng) == 4242, "fixed seed produces identical repeatable attempts");
+    drill.SetSeedMode(DrillSeedMode.Random);
+    int r1 = drill.BeginAttempt(drillRng), r2 = drill.BeginAttempt(drillRng);
+    Check(r1 != r2, "random seed varies opponent setups");
+    drill.SaveStart(new DrillStartState("mid", "de_mirage", true, new(1, 2, 3), 0f, 90f, "m4a1_silencer", "", "anchor"));
+    Check(drill.LoadStart("mid", "de_mirage") != null && drill.LoadStart("mid", "de_dust2") == null, "saved starts stay scoped to their map");
+    string msg = drill.RecordAttempt(new DrillAttempt(DrillKind.Peek, DrillSeedMode.Fixed, 4242, 100, 600, false, 0, 0, false, false, 0f, 0f));
+    Check(msg.Contains("LOSS") && msg.Contains("crosshair"), $"post-attempt coaching hint produced: {msg}");
 }
 
 Console.WriteLine(failed == 0 ? $"OK: {checks} checks" : $"{failed} of {checks} checks failed");

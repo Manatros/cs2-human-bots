@@ -34,11 +34,9 @@ public static class VoiceFx
     {
         var x = Trim(pcm, rate, how.Tempo > 1.05 ? 0.10 : 0.20);
         if (x.Length < rate / 20) return [];
-        double pitch = Math.Clamp(cast.Pitch * how.Pitch, 0.85, 1.18);
-        // Resampling moves height and tempo together. Half of the tempo change stays, like a slightly different throat; the stretch does the rest.
-        double tempo = Math.Clamp(how.Tempo * (1 + (cast.Pitch - 1) * 0.5), 0.85, 1.3);
-        x = Stretch(x, rate, tempo / pitch);
-        x = Resample(x, rate / (double)Rate * pitch, Melody(x, rate, how.Melody), rate / 100);
+        // Preserve the speaker's natural pitch and intonation across all calls.
+        x = Stretch(x, rate, Math.Clamp(how.Tempo, 0.85, 1.3));
+        x = Resample(x, rate / (double)Rate, [], rate / 100);
         Equalize(x, (float)Math.Clamp(cast.Mic, 0, 1));
         Compress(x, (float)Math.Clamp(how.Push, 0, 1));
         Level(x, (float)(Loudness * cast.Gain * how.Gain));

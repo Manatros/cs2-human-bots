@@ -149,6 +149,29 @@ var spot = new Vector3(500, 0, 0);
 const int Enemy = 9;
 
 {
+    var k = new TeamKnowledge(new Random(12));
+    k.Witness(0, Enemy, false, spot, 10f, seen: false);
+    k.Witness(1, Enemy, false, spot * 2, 11f, seen: true);
+    k.Look(11f, [Ct(0, always)]);
+    Same(false, k.KnownTo(0, true, 12f).Single().FirstHand, "radar is not a personal sighting");
+    k.Called(0, true, Enemy, 13f, [Ct(2, always), new(3, false, always)]);
+    var heard = k.KnownTo(2, true, 13f).Single().Belief;
+    Same(spot, heard.Pos, "only personal sound relayed");
+    Same(false, heard.Seen, "no radar sighting piggybacks on sound");
+    Same(0, k.KnownTo(2, true, 16.1f).Count(), "delivery does not renew evidence");
+    Same(0, k.KnownTo(3, false, 13f).Count(), "no opposing listener");
+    k.Witness(0, 8, false, spot, 13f, true);
+    var selection = new Dictionary<int, Belief> { [8] = k.Own(0, 8)!.Value };
+    var message = k.Called(0, true, -1, 14f, [Ct(4, always)], selected: selection).Single();
+    Same(8, message.Enemy, "count excludes other contacts");
+    Same(spot, k.Delivered(message)!.Value.Pos, "nade receives the exact call");
+    k.Witness(0, 8, false, spot * 2, 15f, true);
+    Same(0, k.Called(0, true, -1, 15f, [Ct(4, always)], selected: selection).Count, "no live replacement");
+    k.ForgetSlot(0);
+    Same(0, k.KnownTo(0, true, 13f).Count(), "new occupant gets no history");
+}
+
+{
     var k = new TeamKnowledge(new Random(2));
     TeamPlayer[] team = [Ct(0, never), Ct(1, always), Ct(2, never)];
     k.Witness(0, Enemy, enemyCt: false, spot, 10f, seen: true);

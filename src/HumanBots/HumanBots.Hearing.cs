@@ -46,6 +46,7 @@ public sealed partial class HumanBotsPlugin
             var what = HearingRules.Judge(ear, u.Pos, pos, gunfire, silenced, loudness);
             if (what == HeardAs.Nothing) continue;
             heard = true;
+            _clearMem.InvalidateNear(u.IsCt, pos, gunfire ? 420f : 300f, now);
             if (what == HeardAs.Alert) { st.NoiseAt = now; continue; }
             NoteDirection(st, u.Pos, pos, now, gunfire, silenced, false);
         }

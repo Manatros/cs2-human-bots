@@ -9,80 +9,6 @@ using Vector3 = System.Numerics.Vector3;
 
 namespace HumanBots;
 
-internal enum BotResource { View, Movement, Fire, Weapon }
-
-internal enum ArbPriority { Tactics = 10, Combat = 20, EmergencyReflex = 30, Objective = 40 }
-
-internal sealed record ResourceLease(int Slot, BotResource Resource, ArbPriority Priority, string Owner, float ExpiresAt, Action? OnLost);
-
-// One owner per bot and resource. A request wins against equal or lower priority; the loser's OnLost
-// callback undoes its engine-side override before the new owner starts its own.
-internal sealed class ResourceArbiter
-{
-    private readonly Dictionary<(int Slot, BotResource Resource), ResourceLease> _leases = new();
-
-    public int Preemptions { get; private set; }
-    public int Denials { get; private set; }
-    public int Expirations { get; private set; }
-
-    public bool HasOwner(int slot, BotResource resource, string owner, float now) =>
-        _leases.TryGetValue((slot, resource), out var lease) && lease.Owner == owner && now < lease.ExpiresAt;
-
-    public bool CanAcquire(int slot, BotResource resource, ArbPriority priority, float now)
-    {
-        if (!_leases.TryGetValue((slot, resource), out var held) || now >= held.ExpiresAt || priority >= held.Priority) return true;
-        Denials++;
-        return false;
-    }
-
-    public bool TryAcquire(int slot, BotResource resource, ArbPriority priority, string owner, float ttl, float now, Action? onLost = null)
-    {
-        if (!CanAcquire(slot, resource, priority, now)) return false;
-        var key = (slot, resource);
-        if (_leases.Remove(key, out var old) && old.Owner != owner)
-        {
-            if (now < old.ExpiresAt) Preemptions++; else Expirations++;
-            old.OnLost?.Invoke();
-        }
-        _leases[key] = new ResourceLease(slot, resource, priority, owner, now + Math.Max(0.01f, ttl), onLost);
-        return true;
-    }
-
-    // Only the owner can give a lease back, so a late timer never frees somebody else's lock.
-    public void Release(int slot, BotResource resource, string owner)
-    {
-        var key = (slot, resource);
-        if (_leases.TryGetValue(key, out var held) && held.Owner == owner) _leases.Remove(key);
-    }
-
-    public void ReleaseSlot(int slot)
-    {
-        foreach (var resource in Enum.GetValues<BotResource>()) _leases.Remove((slot, resource));
-    }
-
-    // Safety net for overrides whose own timer never fired.
-    public void Expire(float now)
-    {
-        List<ResourceLease>? expired = null;
-        foreach (var lease in _leases.Values)
-            if (now >= lease.ExpiresAt) (expired ??= []).Add(lease);
-        if (expired == null) return;
-        foreach (var lease in expired)
-        {
-            var key = (lease.Slot, lease.Resource);
-            // An earlier callback may already have released or replaced this lease.
-            if (!_leases.TryGetValue(key, out var current) || !ReferenceEquals(current, lease)) continue;
-            _leases.Remove(key);
-            Expirations++;
-            lease.OnLost?.Invoke();
-        }
-    }
-
-    public void Clear() => _leases.Clear();
-
-    public IReadOnlyList<ResourceLease> Snapshot() => _leases.Values.OrderBy(l => l.Slot).ThenBy(l => l.Resource).ToList();
-}
-
 // BotController methods that are newer than 0.9.2. They are looked up by name and signature on the loaded
 // interface, so a missing one is a plain "false" here and never a MissingMethodException.
 internal sealed class OptionalBotCtrl(Action<string, int, Exception> warn)
@@ -203,6 +129,8 @@ public sealed partial class HumanBotsPlugin
     private const string OwnHold = "hold";
     private const string OwnStep = "side_step";
     private const string OwnCrouch = "crouch";
+    private const string OwnJump = "jump_gate";
+    private const string OwnThrow = "nade_throw";
     private const string OwnKnife = "knife_sprint";
     private const string OwnReload = "reload_cancel";
     private const string OwnTrigger = "trigger_discipline";
@@ -212,9 +140,13 @@ public sealed partial class HumanBotsPlugin
     private const string OwnView = "view";
     private const float LeaseSlack = 0.6f; // the override's own timer normally ends it first
 
-    private static readonly BotResource[] ObjectiveResources = [BotResource.Movement, BotResource.Weapon, BotResource.Fire, BotResource.View];
+    private static readonly BotResource[] ObjectiveResources =
+        [BotResource.Movement, BotResource.Weapon, BotResource.Fire, BotResource.View, BotResource.Jump, BotResource.Crouch, BotResource.Throw];
+    private static readonly BotResource[] ThrowResources =
+        [BotResource.Throw, BotResource.View, BotResource.Weapon, BotResource.Fire];
 
     private readonly ResourceArbiter _arbiter = new();
+    private bool _decisionLog;
     private OptionalBotCtrl? _optionalCtrl;
     private OptionalBotCtrl Optional => _optionalCtrl ??= new OptionalBotCtrl(WarnApi);
 
@@ -246,15 +178,19 @@ public sealed partial class HumanBotsPlugin
 
     private void ReserveObjective(BotRoundState st, float seconds)
     {
-        float now = Server.CurrentTime;
-        foreach (var resource in ObjectiveResources)
-            _arbiter.TryAcquire(st.Slot, resource, ArbPriority.Objective, OwnObjective, seconds, now);
+        _arbiter.TryAcquireSet(st.Slot, ObjectiveResources, ArbPriority.Objective, OwnObjective, seconds, Server.CurrentTime);
     }
 
     private void ReleaseObjective(int slot)
     {
-        foreach (var resource in ObjectiveResources) _arbiter.Release(slot, resource, OwnObjective);
+        _arbiter.ReleaseSet(slot, ObjectiveResources, OwnObjective);
     }
+
+    private bool AcquireThrowLease(int slot, float seconds, float now, Action? onLost = null) =>
+        _arbiter.TryAcquireSet(slot, ThrowResources, ArbPriority.Combat, OwnThrow, seconds + LeaseSlack, now, onLost);
+
+    private void ReleaseThrowLease(int slot) =>
+        _arbiter.ReleaseSet(slot, ThrowResources, OwnThrow);
 
     private void ReleaseObjective(CCSPlayerController? player)
     {
@@ -377,5 +313,18 @@ public sealed partial class HumanBotsPlugin
         Answer(cmd, $"[HumanBots] active locks: {leases.Count} | preempted={_arbiter.Preemptions} denied={_arbiter.Denials} expired={_arbiter.Expirations}");
         foreach (var l in leases)
             Answer(cmd, FormattableString.Invariant($"  slot={l.Slot,-2} {l.Resource,-8} {l.Priority,-15} {l.Owner,-18} {Math.Max(0f, l.ExpiresAt - now):0.0}s left"));
+    }
+
+    [ConsoleCommand("humanbots_decision_log", "Shadow log arbiter preemptions, denials and atomic leases: humanbots_decision_log 0|1")]
+    [CommandHelper(whoCanExecute: CommandUsage.CLIENT_AND_SERVER)]
+    public void CmdDecisionLog(CCSPlayerController? caller, CommandInfo cmd)
+    {
+        if (!IsAuthorized(caller, cmd)) return;
+        if (cmd.ArgCount >= 2)
+        {
+            _decisionLog = cmd.GetArg(1).Trim() is "1" or "on";
+            _arbiter.Trace = _decisionLog ? Log : null;
+        }
+        Answer(cmd, $"[HumanBots] decision_log={(_decisionLog ? 1 : 0)}");
     }
 }

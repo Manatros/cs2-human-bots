@@ -180,7 +180,10 @@ public sealed partial class HumanBotsPlugin
         bool aboutOne = line.ContactId >= 0 && line.Class == DialogueClass.Info && line.Tokens.ContainsKey("place") && !_cr.Dead.Contains(line.ContactId);
         if (!aboutOne && line.Situation is not ("info.count" or "mid.rotate_call")) return;
         int heard = _know.CallRolls, heeded = _know.CallsHeeded;
-        NoteCalled(line.Speaker.Id, aboutOne ? line.ContactId : -1, Server.CurrentTime);
+        Dictionary<int, Belief>? selected = null;
+        if (line.Situation == "info.count" && (!line.Tokens.TryGetValue("place", out var place)
+            || !_countEvidence.Remove((line.Speaker.Id, place), out selected))) return;
+        NoteCalled(line.Speaker.Id, aboutOne ? line.ContactId : -1, Server.CurrentTime, selected);
         _callsHeard[side] += _know.CallRolls - heard;
         _callReactions[side] += _know.CallsHeeded - heeded;
     }

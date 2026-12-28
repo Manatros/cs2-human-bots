@@ -14,7 +14,8 @@ namespace HumanBots;
 public sealed partial class HumanBotsPlugin
 {
     private const float PostRadius = 70f;
-    private const float DefuseHeard = 1100f; // the start of a defuse carries about as far as a footstep
+    private int _defuseTapCount;
+    private float _lastDefuseTapAt = -99f;
     // Tightened to 48u so every bot stands within HumanNades' strict hand-throw radius (52u) before throwing.
 
     private BrainMode _setupsMode = BrainMode.On;
@@ -449,17 +450,69 @@ public sealed partial class HumanBotsPlugin
                 else if (n.Mode == NavMode.Go && n.DelayUntil > 0f) n.DelayUntil -= early;
     }
 
-    // Ts around the bomb hear somebody at it and go for him. Otherwise they would keep their places until it is defused.
+    // Every alive T within hearing range hears the defuse sound and reacts: swings to check the bomb
+    // (with rank-based fake-defuse timing), aims toward the bomb, and can tuck back into cover if the CT faked.
     private void WakeAfterplant(CCSPlayerController defuser)
     {
         if (_bombPos is not { } bomb || PositionOf(defuser) is null) return;
         float now = Server.CurrentTime;
-        foreach (var (slot, nav) in _nav.ToList())
+        if (now - _lastDefuseTapAt >= 0.6f)
         {
-            if (nav is not { Mode: NavMode.Post, Spot.Id: "afterplant" } || !_round.TryGetValue(slot, out var st) || PositionOf(Utilities.GetPlayerFromSlot(slot)) is not { } pos) continue;
-            if (Vector3.Distance(pos, bomb) > DefuseHeard) continue;
-            Release(slot, nav);
-            _nav[slot] = new BotNavState { Mode = NavMode.Go, Goal = bomb, StopAt = Between(150, 300), Route = 1, ProgressAt = now, DelayUntil = now + (st.TierIn(Skill.Positioning) >= RankTier.High ? Between(0.3, 0.9) : Between(0.6, 1.8)) };
+            _defuseTapCount++;
+            _lastDefuseTapAt = now;
+        }
+        float c4Left = C4TimeLeft(now);
+        float heardRange = c4Left <= 12f ? DefuseRules.DefuseHeardRange + 300f : DefuseRules.DefuseHeardRange;
+        foreach (var bot in AliveBots(isCt: false))
+        {
+            int slot = bot.Slot;
+            if (!_round.TryGetValue(slot, out var st) || PositionOf(bot) is not { } pos) continue;
+            if (Vector3.Distance(pos, bomb) > heardRange) continue;
+            var pawn = bot.PlayerPawn.Value;
+            if (pawn?.Bot?.IsEnemyVisible == true) continue;
+
+            // Cancel any passive hold or quiet walk so RunGoals does not pause the defuse check.
+            if (st.Hold != HoldKind.None) ReleaseHold(st);
+            StopQuietWalk(st);
+            if (st.PlantAgg < 10f)
+            {
+                st.PlantAgg = 12f;
+                RefreshProfile(st, "defuse heard");
+            }
+
+            // Fair-info sound cue at the bomb so Brain turns crosshair toward the defuse angle.
+            NoteDirection(st, pos, bomb, now, shot: true, silenced: false, hit: false);
+            AddThreat(new Threat(bomb, now, 300f, 0.95f, ByCt: true, SourceSlot: defuser.Slot, OnlySlot: slot));
+
+            if (!HasNav) continue;
+            BotNavState? cover = null;
+            if (_nav.TryGetValue(slot, out var nav))
+            {
+                if (nav.Mode == NavMode.Post && nav.Spot?.Id == "afterplant") cover = nav;
+                else if (nav.After is { Mode: NavMode.Post, Spot.Id: "afterplant" }) cover = nav.After;
+                Release(slot, nav);
+            }
+            if (cover == null && Vector3.Distance(pos, bomb) > 220f)
+            {
+                cover = new BotNavState
+                {
+                    Mode = NavMode.Post, Goal = pos, StopAt = PostRadius, Route = 1, ProgressAt = now, MoveAt = float.MaxValue,
+                    Spot = new HoldSpot("afterplant", SiteNear(bomb, 2500f), pos, [bomb], "passive", 0)
+                };
+            }
+            float delay = DefuseRules.PeekDelay(st.Rank.Elo, c4Left, _defuseTapCount, _rng.NextSingle());
+            _nav[slot] = new BotNavState
+            {
+                Mode = NavMode.Go,
+                Goal = bomb,
+                StopAt = 85f,
+                Route = 1,
+                Reason = "defuse_check",
+                ProgressAt = now,
+                DelayUntil = now + delay,
+                Until = now + delay + 6.5f,
+                After = cover
+            };
         }
     }
 
@@ -468,12 +521,17 @@ public sealed partial class HumanBotsPlugin
         var l = nav.Lineup!;
         if (nav.ThrownAt > 0f)
         {
-            // Match HumanNades real draw (0.65s) + rifle re-equip (0.85s) cycle before moving on.
-            if (now - nav.ThrownAt > 1.55f) LeaveSpot(slot, nav, now);
+            // Match HumanNades full real throw cycle (0.85s deploy + 0.64s pin/release + 0.55s rifle re-equip).
+            if (now - nav.ThrownAt > 2.05f)
+            {
+                ReleaseThrowLease(slot);
+                LeaveSpot(slot, nav, now);
+            }
             return;
         }
         // Turns early, like somebody who lines up his crosshair, and again if something distracted him.
         if (now < nav.ThrowAt - 2.5f) return;
+        if (!AcquireThrowLease(slot, 2.2f, now)) return;
         if (_round.TryGetValue(slot, out var hands)) ReleaseKnife(hands, rearm: true);
         if (bot.PlayerPawn.Value is not { Bot: { } brain } pawn) return;
         var eye = pos with { Z = pos.Z + EyeHeight };
@@ -492,6 +550,7 @@ public sealed partial class HumanBotsPlugin
 
     private void AbortThrow(int slot, BotNavState nav, bool stuck, float now)
     {
+        ReleaseThrowLease(slot);
         _aborted++;
         if (!stuck) _abortedFight++;
         else if (nav.Holding) _abortedAim++;
@@ -537,6 +596,7 @@ public sealed partial class HumanBotsPlugin
             if (HasTemperAct(b.Slot, TemperAct.Bait) && !CarriesBomb(b) && _nav.TryGetValue(b.Slot, out var late))
                 late.DelayUntil = MathF.Max(late.DelayUntil, Server.CurrentTime + Between(5, 9)); // lets the others go first
         OrderAttackNades(plan, strat, plan.GoAt);
+        OrderTOpeningUtility(plan, strat);
         if (_orders[SideT] != null || _bombPlanted)
         {
             foreach (var bot in bots)
@@ -558,6 +618,32 @@ public sealed partial class HumanBotsPlugin
             {
                 Mode = NavMode.Spot, Goal = pos, StopAt = 90f, ProgressAt = now, Until = now + wait, After = next
             };
+        }
+    }
+
+    // Early-round T anti-push / opening utility: throws 1-2 smokes, mollies, or flashes in the first 3-11s
+    // to block CT pushes and contest Mid/chokes just like real CS2 players, scaled by Utility skill.
+    private void OrderTOpeningUtility(SidePlan plan, Strat strat)
+    {
+        if (!CanThrow || _book == null || strat.Kind == "rush") return;
+        float now = Server.CurrentTime;
+        int elo = TeamElo(false);
+        float use = SetupRules.UtilityUse(elo);
+        var candidates = _book.T.SelectMany(t => t.Nades)
+            .Where(n => n.Type is "smoke" or "molotov" or "flash")
+            .GroupBy(n => n.Id)
+            .Select(g => g.First())
+            .Where(_ => _rng.NextDouble() < MathF.Min(0.85f, use * 0.75f))
+            .Take(2)
+            .ToList();
+        if (candidates.Count == 0) return;
+        var team = Throwers(s => !_nav.TryGetValue(s.Slot, out var n) || n.Mode != NavMode.Throw, null);
+        if (team.Count == 0) return;
+        foreach (var job in PlanThrows(candidates, team, 12f, 1100f))
+        {
+            OrderThrow(job, now + Between(3.0, 9.5), "t_open", null);
+            int i = team.FindIndex(t => t.Slot == job.Slot);
+            if (i >= 0) team[i] = team[i] with { Free = team[i].Free - 1, Pos = job.Lineup.Stand };
         }
     }
 

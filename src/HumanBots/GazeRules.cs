@@ -12,6 +12,10 @@ public enum GazeCause { Path, Habit, Fresh, Urgent, Jump, Heard }
 // Where he stops, he turns once to the angle he expects somebody from. Then he holds it.
 public sealed class GazeGate
 {
+    // Only the last observed point, never the hidden player's current location.
+    public static bool KeepPeek(float age, bool alive, bool clear, bool interrupted) =>
+        age is >= 0f and <= 1.15f && alive && clear && !interrupted;
+
     public const float FreeTurn = 40f;
     // A stuck bot is not choosing a new direction. Keep the view he has instead of letting path, jump or native look-around
     // replace it with a second, then a third, target while his feet stay in place.
@@ -36,7 +40,7 @@ public sealed class GazeGate
     public bool Allows(float turn, GazeCause cause, float now, float straight = 0f) => cause switch
     {
         // The way itself turns, he follows it, but not there and back.
-        GazeCause.Path => MathF.Abs(turn) <= FreeTurn || now - _lastWayTurn >= 1.6f && (MathF.Abs(turn) <= AboutFace || now - _lastAbout >= AboutPath || straight >= SureOfWay),
+        GazeCause.Path => MathF.Abs(turn) <= FreeTurn || now - _lastWayTurn >= 0.75f && (MathF.Abs(turn) <= AboutFace || now - _lastAbout >= AboutPath || straight >= SureOfWay),
         GazeCause.Jump => MathF.Abs(turn) <= FreeTurn || now - _lastBigTurn >= 4f && now - _lastAbout >= AboutJump,
         GazeCause.Urgent => MathF.Abs(turn) <= FreeTurn || now - _lastBigTurn >= 0.9f,
         // After any look at news he was deaf to steps for 5 to 9 seconds. Somebody right behind him is worth a turn, but not one at every step.

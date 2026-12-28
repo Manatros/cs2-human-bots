@@ -48,9 +48,7 @@ public sealed class VoiceBook
         var options = _byPersonality.GetValueOrDefault(personality) ?? [];
         var pick = options.Concat(_pool).FirstOrDefault(v => !taken.Contains(v.Voice)) ?? options.Concat(_pool).First();
         taken.Add(pick.Voice);
-        int hash = 17;
-        foreach (char c in name) hash = unchecked(hash * 31 + c);
-        return pick with { Pitch = pick.Pitch * (1.0 + (Math.Abs(hash % 61) - 30) / 1000.0) };
+        return pick with { Pitch = 1.0 };
     }
 }
 
@@ -237,7 +235,7 @@ public sealed class SpeechService : IDisposable
 
     private string CacheFile(SpeechJob job, int take)
     {
-        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"3|{job.Cast.Voice}|{job.Cast.Pitch:0.000}|{job.Cast.Gain:0.00}|{job.Cast.Mic:0.00}|{job.Tone}|{take}|{job.Text}");
+        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"4|{job.Cast.Voice}|{job.Cast.Gain:0.00}|{job.Cast.Mic:0.00}|{job.Tone}|{take}|{job.Text}");
         return Path.Combine(_cacheDir, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 12) + ".opus");
     }
 

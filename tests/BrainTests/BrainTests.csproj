@@ -28,6 +28,9 @@
     <Compile Include="../../src/HumanBots/BuyRules.cs" />
     <Compile Include="../../src/HumanBots/PositionRules.cs" />
     <Compile Include="../../src/HumanBots/TrainerCoach.cs" />
+    <Compile Include="../../src/HumanBots/ArbiterRules.cs" />
+    <Compile Include="../../src/HumanBots/TeamClearMemory.cs" />
+    <Compile Include="../../src/HumanBots/BombIntelRules.cs" />
     <Compile Include="../../src/HumanNades/HumanNadeRules.cs" />
     <Compile Include="../../src/HumanBots/MistakeRules.cs" />
     <EmbeddedResource Include="../../src/HumanBots/HumanBotsPlugin.cs" LogicalName="plugin.cs" />

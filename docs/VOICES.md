@@ -20,7 +20,7 @@ Without `voicebank/` the plugin uses the live speech described below.
 
 1. The dialogue engine picks a line that fits the situation (`src/HumanBots/dialogue/*.json`).
 2. The text goes to a speech server on your own computer ([Pocket TTS](https://github.com/kyutai-labs/pocket-tts), 127.0.0.1:8123, CPU only). No text leaves the computer.
-3. HumanBots picks a tone for the situation (calm, firm, urgent, hyped, annoyed, quiet). The tone sets speed, loudness and how much the melody moves. Then it adds the microphone sound, packs the audio as Opus and sends it as voice data of that bot.
+3. HumanBots picks a tone for the situation (calm, firm, urgent, hyped, annoyed, quiet). The tone sets speed, compression and loudness while preserving the original pitch and intonation. Then it adds the microphone sound, packs the audio as Opus and sends it as voice data of that bot.
 4. Every line is kept in a cache with up to three recordings, so a repeated call costs almost nothing and does not sound like a copy.
 
 One bot per team talks at a time. The caller goes first, and a call that comes too late is dropped. A bot that dies in the middle of a sentence stops there. Dead bots can still give a short last info, like in chat.
@@ -46,13 +46,13 @@ The `voiceperf3` off/bank attempt produced no usable measurements: CS2 exited du
 
 ## Who gets which voice
 
-`voices.json` lists several voices per personality. The caller chooses first, nobody in a team gets the voice of a teammate, and the name of the bot shifts the pitch a little.
+`voices.json` lists several voices per personality. The caller chooses first, nobody in a team gets the voice of a teammate, and the bot name has no effect on pitch.
 
 ```json
 "igl_captain": [{ "voice": "javert", "pitch": 1.0, "gain": 1.05, "mic": 0.15 }]
 ```
 
-`pitch` 1.0 is the original, `gain` the loudness, `mic` how cheap the headset sounds (0 to 1). Allowed names are the built-in voices of Pocket TTS. Please do not clone the voice of a real person without permission.
+The legacy `pitch` field is accepted but ignored. `gain` controls loudness and `mic` how cheap the headset sounds (0 to 1). Allowed names are the built-in voices of Pocket TTS. Please do not clone the voice of a real person without permission.
 
 ## Place names
 

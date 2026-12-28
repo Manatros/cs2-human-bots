@@ -10,6 +10,10 @@ Check(DefuseRules.Select([(1, 2f, false), (2, 4f, true)], 14f) == 2, "defuse pre
 Check(DefuseRules.Select([(1, 2f, false), (2, 20f, true)], 12.5f) is null, "defuse excludes unreachable or late candidates");
 Check(DefuseRules.Select([(1, 2f, false), (2, 2f, false)], 15f) == 1, "one deterministic defuser");
 Check(DefuseRules.FakeChance(true, 16.9f, false, 3) == 0 && DefuseRules.FakeChance(false, 40f, true, 3) == 0 && DefuseRules.FakeChance(true, 12f, true, 3) > 0, "fake requires time and a credible threat");
+Check(DefuseRules.PeekDelay(20000, 9f, 1, 0.9f) < 0.7f && DefuseRules.PeekDelay(20000, 25f, 2, 0.9f) < 0.7f, "tight C4 or second tap forces crisp peek");
+Check(DefuseRules.PeekDelay(20000, 25f, 1, 0.2f) < 1.0f && DefuseRules.PeekDelay(20000, 25f, 1, 0.85f) > 1.4f, "high rank mixes quick check and anti-fake patience on first tap");
+Check(DefuseRules.PeekDelay(5000, 25f, 1, 0.95f) <= 1.05f, "low rank bites quickly on first tap");
+Check(DefuseRules.ShouldRetreatAfterEmptyCheck(20000, 20f, true) && !DefuseRules.ShouldRetreatAfterEmptyCheck(5000, 20f, true) && !DefuseRules.ShouldRetreatAfterEmptyCheck(20000, 6f, true) && !DefuseRules.ShouldRetreatAfterEmptyCheck(20000, 20f, false), "disciplined Ts fall back to cover after confirming a fake defuse");
 
 Check(!SetupRules.AllowGamble(4500, false, 30000, 0), "full buy never rolls a gamble stack");
 Check(!SetupRules.AllowGamble(800, true, 30000, 0), "pistol does not roll a gamble stack");

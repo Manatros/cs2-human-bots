@@ -242,6 +242,9 @@ internal sealed class BotRoundState
     public string BurstWeapon { get; set; } = "";
     public float LastShotAt { get; set; } = -10f;
     public float LastHurtAt { get; set; } = -10f;
+    public Vector3 FireAvoidPos { get; set; }
+    public float FireAvoidUntil { get; set; }
+    public float NextFireEscapeAt { get; set; }
 
     // Combat movement. StrafeHandle (0 = none) belongs to an A-D strafe or, if Jiggling, a shoulder jiggle.
     public long StrafeHandle { get; set; }
@@ -287,7 +290,7 @@ internal sealed class TeamBuy
 public sealed partial class HumanBotsPlugin : BasePlugin
 {
     public override string ModuleName => "HumanBots";
-    public override string ModuleVersion => "1.7.0";
+    public override string ModuleVersion => "1.8.0";
     public override string ModuleAuthor => "Manatros";
     public override string ModuleDescription => "Human-calibrated ranked CS2 bots (Premier 5k-25k, Comp S2-GE, Pro) with 19 extensible JSON personalities, macro/micro/clutch strats, realistic team callouts and per-round bandit learning.";
 
@@ -1000,6 +1003,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (w is 2 or 3) { RememberRound(w == 2); LogPlans(w); }
         }
         EndRoundControl();
+        if (IsEnabled && w is 2 or 3)
+            ConsiderWeaponUpgrades(Snapshot().Where(u => u.IsCt == (w == 3)).ToList(), Server.CurrentTime, roundOver: true);
         PerfRoundEnd();
         if (!IsEnabled) return HookResult.Continue;
         if (_roundNo % 5 == 0)
@@ -2631,6 +2636,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (!IsEnabled || _bombPlanted) return HookResult.Continue;
         _bombPlanted = true;
         _defuseResolved = false;
+        _defuseTapCount = 0;
+        _lastDefuseTapAt = -99f;
         _bombPlantedAt = Server.CurrentTime;
         _bombPos = PositionOf(@event.Userid);
         DropGoals(isCt: false);
@@ -2698,7 +2705,13 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             ReleaseReloadLock(st, rearm: @event.Health > 0);
             StopJiggle(st, Server.CurrentTime);
             StopView(st); // the bot's own aim takes over
-            if (@event.Health > 0) CrouchOnHit(st, victim, @event);
+            if (@event.Health > 0)
+            {
+                if (victim.IsBot && @event.Weapon is "inferno" or "molotov" or "incgrenade")
+                    EscapeFire(st, victim, Server.CurrentTime);
+                else
+                    CrouchOnHit(st, victim, @event);
+            }
         }
         RecordContact(victim, attacker);
         return HookResult.Continue;
@@ -2734,7 +2747,17 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         }
 
         RecordContact(victim, attacker);
-        if (victim.Team == CsTeam.Terrorist && PositionOf(victim) is { } pos) ConsiderPushAbort(victim.Slot, pos);
+        if (victim.Team == CsTeam.Terrorist && PositionOf(victim) is { } pos)
+        {
+            ConsiderPushAbort(victim.Slot, pos);
+            // If a CT visually witnessed the bomb carrier die, record a fair CarrierDownCheck (not guaranteed C4 coords).
+            if (CarriesBomb(victim) && attacker is { IsValid: true, Team: CsTeam.CounterTerrorist } && CommSees(attacker, victim))
+            {
+                var ctListeners = Snapshot().Where(u => u.IsCt && u.Ctrl.IsBot && _round.ContainsKey(u.Slot))
+                    .Select(c => (c.Slot, CommsRules.ProfileOf(CommsRules.LevelOf(_round[c.Slot].Rank.Elo)).Delay));
+                _ctBombIntel.WitnessCarrierKill(attacker.Slot, pos, now, ctListeners);
+            }
+        }
 
         HandleDeathCommsAndClutch(victim, attacker, @event.Weapon, @event.Thrusmoke || @event.Penetrated > 0, now);
         if (attacker != null && attacker.IsValid && attacker.Team != victim.Team) IglFirstKill();
@@ -2766,6 +2789,14 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             cSt.ClutchAgg = !victimIsCt && _bombPlanted && C4TimeLeft(now) > 12f ? -16f : -6f;
             cSt.ClutchTw = -10f;
             RefreshProfile(cSt, $"clutch 1v{foes}");
+            // Pre-plant CT clutch site gamble: occasionally pick one site stealthily to ambush the planter.
+            if (victimIsCt && !_bombPlanted && _ctBombIntel.State == CtBombIntelState.None && HasNav
+                && _rng.NextDouble() < BombIntelRules.ClutchGambleChance(cSt.Rank.Elo, foes))
+            {
+                string site = PickSite(SideCt);
+                if (PostAt(solo.Slot, site, 0f))
+                    Log($"ct_clutch_gamble slot={solo.Slot} 1v{foes} site={site}");
+            }
         }
         CommsClutch(victim, attacker, solo.Ctrl, foes, wallOrSmoke);
     }
@@ -2856,9 +2887,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             return;
         }
 
-        // A denied movement request or failed injection also consumes this decision.
+        // A denied crouch or movement conflict also consumes this decision.
         st.NextCrouchAt = now + 0.5f;
-        if (!_arbiter.CanAcquire(st.Slot, BotResource.Movement, priority, now)) return;
+        if (!_arbiter.CanAcquire(st.Slot, BotResource.Crouch, priority, now)
+            || !_arbiter.CanAcquire(st.Slot, BotResource.Movement, priority, now, countDenial: false)) return;
         ReleaseSideStep(st);
         float hold = Between(0.35, 0.68);
         try
@@ -2869,7 +2901,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         }
         catch (Exception ex) { WarnApi("InjectUsercmd", st.Slot, ex); return; }
         st.CrouchUntil = now + hold;
-        _arbiter.TryAcquire(st.Slot, BotResource.Movement, priority, OwnCrouch, hold, now, () => ReleaseCrouch(st));
+        _arbiter.TryAcquire(st.Slot, BotResource.Crouch, priority, OwnCrouch, hold, now, () => ReleaseCrouch(st));
         st.NextCrouchAt = now + Between(2.2, 3.8);
         _crouchDips++;
     }
@@ -2880,7 +2912,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         bool active = Server.CurrentTime < st.CrouchUntil;
         st.CrouchId = 0;
         st.CrouchUntil = 0f;
-        _arbiter.Release(st.Slot, BotResource.Movement, OwnCrouch);
+        _arbiter.Release(st.Slot, BotResource.Crouch, OwnCrouch);
         if (id == 0 || !active || _api == null) return;
         try { _api.CancelUsercmdInjection(st.Slot, id); }
         catch (Exception ex) { WarnApi("CancelUsercmdInjection", st.Slot, ex); }

@@ -7,6 +7,33 @@ and this project follows semantic-style versioning for releases.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
+### Added
+- **Unified ResourceArbiter (`ArbiterRules.cs`, `HumanBots.Arbiter.cs`):** Extended `BotResource` with `Jump`, `Crouch`, and `Throw`, added atomic multi-resource leases (`TryAcquireSet`) so objective/throw sequences never partially preempt, and added `humanbots_decision_log 0|1` shadow logging.
+- **Team-Private Cleared-Room Memory & Sector Splitting (`TeamClearMemory.cs`, `HumanBots.Brain.cs`, `HumanBots.Corners.cs`, `CornerRules.cs`, `ViewRules.cs`):** Separated CT/T cleared-area cells with rank-scaled trust, threat invalidation, forward room clearing (no walking back-first into uncleared space), immediate release of passed/occluded corners, visible re-peek edge derivation when an enemy ducks behind cover, cover-aware hold spot validation (clear LOS + short retreat cover), teammate sector splitting at 11k+ (except confirmed last enemy), teammate angle-entry drop with rare rank-scaled startle misfire, and directional audio bearings for audible bomb plants.
+- **Tactical C4, Clutch Gamble, Bomb Escape & Weapon Upgrades (`BombIntelRules.cs`, `HumanBots.Movement.cs`, `HumanBotsPlugin.cs`):** Fair CT dropped-C4 sight/delayed-call tracking (never reading global drop coordinates) with cover guards and empty-spot invalidation; occasional pre-plant CT 1vX clutch site gambles; T bomb-explosion escape to save economy when undefusable; and sight-verified safe weapon upgrades/drops.
+- **Repeatable CS2 Trainer Drills (`TrainerCoach.cs`, `HumanBots.Trainer.cs`, `HumanBots.Orders.cs`):** Added `!drill peek|trade|retake|clutch|util|eco|hold|save <name>|load <name>|seed fixed|random|auto on|off|status|off` (`humanbots_drill`), strictly isolated from match knowledge, with deterministic fixed-seed vs random-seed opponent placement, team-verified saved starts, demo tick markers, and post-attempt coaching hints.
+- **Early-Round T Opening Utility (`HumanBots.Setups.cs`, `NadeSystemPlugin.Decision.cs`):** Terrorists now throw early opening/anti-push smokes, molotovs, and flashes in the first 3–10s scaled by `Skill.Utility`.
+
+### Fixed
+- **Real Engine-Native Grenade Throws (`HumanNadeRules.cs`, `NadeSystemPlugin.Replay.cs`, `NadeSystemPlugin.Lifecycle.cs`):** Replaced artificial `SpawnProjectile` creation with real `CBaseCSGrenade` equip (`LockTarget.Slot4`), inverse-kinematics aim alignment (`ComputeThrowInput`), native pin-pull/release (`PinPulled`/`ThrowStrength`/`ThrowTime`/`JumpThrow`), `EventGrenadeThrown` confirmation, strict buy-zone/inventory enforcement (no conjuring unowned grenades after buy time), and centralized abort cleanup/refunds. Eliminates `Grenade has no weapon info!` engine warnings (`53 -> 0` in live Mirage tests).
+- **BotAI Arcade Spin/Dodge Patch Cleanup (`HumanBots.Senses.cs`):** Reverted 5 additional A/B-proven `BotAI` dodge/approach patches (`13/13` fair patches reverted), cutting `pathfinder` standing turns by ~67% and `still_spin` roughly in half in controlled A/B tests.
+- **Multi-Rank Flick & First-Shot Calibration (`LookPhysics.cs`):** Tuned flick travel speed, `Reaction` factor, and `LongestAim` (`0.38s -> 0.26s`) against identical 64 Hz human-vs-bot Mirage benchmarks (human `375 ms` / flick `469 ms`; bots now scale cleanly `p5k 875 ms -> p15k 477 ms (flick 516 ms) -> p25k 313 ms` while keeping `<3°` overshoot on 175° turns).
+- Keep the last clear angle briefly after losing sight. Discard blocked angles and interrupt on damage or objective actions.
+- Preserve personal observations in calls, expire reports from observation time, and share the selected contact with HumanNades. Count calls use observed places.
+- Preserve natural voice pitch and intonation. Regenerate cached speech with the new audio chain.
+- **High-rank reaction speed & aim feel (`LookPhysics.cs`, `HumanBots.Brain.cs`, `HumanBots.Visibility.cs`, `GazeRules.cs`, `HumanBots.CombatIntel.cs`):** Removed the overdamped look-spring plateau at 20k–Pro while keeping zero orbital spin on 175° turns; widened the first-shot fire cone by rank `AimFocusInitial` so bots no longer freeze waiting for `<2°` while aiming off-center; cut `LongestAim` from `0.85s` to `0.26s` and eliminated post-arrival double click waits; stopped mid-spray recoil pull-down and glass/penetrable-cover traces from cutting rifle bursts short; tightened `Trail` direction lag and `GazeGate` path-turn lockouts so crosshair placement stays forward around corners.
+- **Self-molotov & self-HE suicides (`HumanNadeRules.cs`, `NadeSystemPlugin.*.cs`, `HumanBots.Movement.cs`, `HumanBotsPlugin.cs`):** Added self/teammate landing safety checks, tighter 52u hand radius, and a 64u forward wall-clearance check before releasing molotovs or HEs; added active fire-escape movement and 7.2s burning-goal avoidance on `inferno` damage so bots immediately step out of flames instead of standing still in `BotNav` holds.
+
+### Changed
+- **Post-plant & fake-defuse reactions (`DefuseRules.cs`, `HumanBots.Setups.cs`, `HumanBots.Movement.cs`):** Every alive T bot within hearing range (1350u) now reacts to defuse sounds on all maps (not only bots in `afterplant` posts), mixes crisp bomb checks with rank-scaled anti-fake patience on tap #1, pushes fast on tight C4 or tap #2, and retreats back to cover after confirming an empty bomb (fake defuse). Raised high-rank CT fake-defuse odds when threat and time allow.
+
+### Known limits
+- Disabling the optional `BotState` plugin is recommended for human-like air posture (`air_duck` drops from `4.99%` to `0.01%`), while `BotAimImprover` must stay enabled for realistic headshot rates.
+- `!drill` saved starts and interactive trainer repetitions were verified offline (unit tests) and have not yet been played through in-game by a human player.
+- HumanNades `1.3.0` and HumanBots `1.8.0` should be updated together for the extended `bot_nades_tell` observation payload.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added

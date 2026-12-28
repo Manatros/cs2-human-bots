@@ -642,6 +642,9 @@ public sealed partial class HumanBotsPlugin
             case "review":
                 PrintCoachReview(player);
                 return true;
+            case "drill":
+                HandleDrillCommand(player, arg, parts.Length > 2 ? parts[2] : null);
+                return true;
             default:
                 return false;
         }
@@ -685,7 +688,7 @@ public sealed partial class HumanBotsPlugin
     private void PrintHelp(CCSPlayerController? player)
     {
         Tell(player, "orders: !a !b !mid !rush a|b !default | !fake a|b !split a|b | !flash !smoke | !eco !force !save | !drop | !auto");
-        Tell(player, "position & trainer: !play a|b|mid [match|clear] (or team-chat 'i go b') | !coach on|brief|off | !review");
+        Tell(player, "position & trainer: !play a|b|mid [match|clear] (or team-chat 'i go b') | !coach on|brief|off | !review | !drill peek|trade|retake|clutch|util|eco|hold|off");
         Tell(player, $"match (host/admin): !preset {string.Join("|", Presets.Keys)} | !rank <id|off>");
         Tell(player, "match (host/admin): !aimfeel 0.5..1.5 | !chat 0|1|2 | !voice 0|1 | !allchat 0|1 | !comms rank|full");
         Tell(player, "info: !roster | !bots | !botlang <auto|code>");

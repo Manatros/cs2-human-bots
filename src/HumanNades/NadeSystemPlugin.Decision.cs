@@ -49,10 +49,11 @@ public partial class NadeSystemPlugin : BasePlugin
         List<CCSPlayerController> allControllers, FlashTargetEvaluation? flashEvaluation)
     {
         //  He / Molotov decision
-        if (gtype is "he" or "molotov")
+        if (gtype is "he" or "molotov" or "incgrenade")
         {
             // No HE/molotov within 1s of this bot firing.
             if (FiredRecently(bot, 1f)) return false;
+            if (!HarmfulThrowIsSafe(bot, pawn, g, allControllers)) return false;
 
             float lx = g.LandingPosition.X, ly = g.LandingPosition.Y, lz = g.LandingPosition.Z;
             // HumanNades: the target is where this bot believes an enemy is, or a common spot.
@@ -106,11 +107,12 @@ public partial class NadeSystemPlugin : BasePlugin
                        && Dist3D(lx, ly, lz, d.LandingPosition.X, d.LandingPosition.Y, d.LandingPosition.Z) < 250f);
             if (tooClose) return false;
 
-            // Normal/Less mode: Don't throw all your smoke right after freezeend
+            // Normal/Less mode: allow Ts up to 2 early opening/anti-push smokes (Mid/choke control), CTs 1 right after freezeend.
             if ((_botNadesMode == "normal" || _botNadesMode == "less") && _freezeEndTime > 0f && Server.CurrentTime - _freezeEndTime < 5f)
             {
                 _earlySmokeCountByTeam.TryGetValue(bot.TeamNum, out int cnt);
-                if (cnt >= 1) return false;
+                int earlyCap = bot.TeamNum == (int)CsTeam.Terrorist ? 2 : 1;
+                if (cnt >= earlyCap) return false;
             }
 
             // HumanNades: smokes need a known enemy in range, a planned target or a preparation roll.
@@ -235,6 +237,47 @@ public partial class NadeSystemPlugin : BasePlugin
             float blind = HumanNadeRules.BlindSeconds(Dist3D(x, y, z, at.X, at.Y, at.Z), off);
             return blind > 0.3f && FlashHasLoS(at, x, y, z) ? blind : 0f;
         }
+    }
+
+    // HumanNades: refuses molotovs/HEs that land on the thrower or teammates, or have a wall/doorframe directly in front of release.
+    private bool HarmfulThrowIsSafe(CCSPlayerController bot, CCSPlayerPawn pawn, GrenadeData g, List<CCSPlayerController> all)
+    {
+        var origin = pawn.AbsOrigin;
+        if (origin == null) return false;
+        float eyeZ = EyeZOf(pawn);
+        float dx = origin.X - g.ProjectilePosition.X, dy = origin.Y - g.ProjectilePosition.Y, dz = origin.Z + eyeZ - g.ProjectilePosition.Z;
+        if (!HumanNadeRules.IsHarmfulHandRange(g.GrenadeType, dx, dy, dz)) return false;
+
+        var botPos = new System.Numerics.Vector3(origin.X, origin.Y, origin.Z);
+        var botVel = new System.Numerics.Vector3(pawn.AbsVelocity.X, pawn.AbsVelocity.Y, pawn.AbsVelocity.Z);
+        var landing = new System.Numerics.Vector3(g.LandingPosition.X, g.LandingPosition.Y, g.LandingPosition.Z);
+        var mates = new List<System.Numerics.Vector3>();
+        foreach (var p in all)
+        {
+            if (!p.IsValid || p.Index == bot.Index || p.TeamNum != bot.TeamNum) continue;
+            if (GetActiveLivePawn(p) is { AbsOrigin: { } mo })
+                mates.Add(new System.Numerics.Vector3(mo.X, mo.Y, mo.Z));
+        }
+        if (!HumanNadeRules.IsHarmfulLandingSafe(g.GrenadeType, landing, botPos, botVel, mates)) return false;
+
+        // Check 64u forward along initial throw velocity so an offset or moving bot never bounces a molotov/HE off a wall onto its feet.
+        var vel = new System.Numerics.Vector3(g.ProjectileVelocity.X, g.ProjectileVelocity.Y, g.ProjectileVelocity.Z);
+        float speed = vel.Length();
+        if (speed > 1f)
+        {
+            var eye = new System.Numerics.Vector3(origin.X, origin.Y, origin.Z + eyeZ);
+            var rec = new System.Numerics.Vector3(g.ProjectilePosition.X, g.ProjectilePosition.Y, g.ProjectilePosition.Z);
+            var rel = HumanNadeRules.ReleaseOrigin(eye, rec);
+            var ahead = rel + (vel / speed) * 64f;
+            try
+            {
+                var opts = new TraceOptions { InteractsWith = Contents.Solid | Contents.Window | Contents.CsgoMoveable | Contents.PhysicsProp };
+                var res = Trace.TraceEndShape(new Vector(rel.X, rel.Y, rel.Z), new Vector(ahead.X, ahead.Y, ahead.Z), pawn, opts);
+                if (res.DidHit() || res.IsAllSolid || res.Fraction < 1f) return false;
+            }
+            catch { return false; }
+        }
+        return true;
     }
 
     // Returns true if LandingPosition has unobstructed LoS to the given eye point.

@@ -120,4 +120,15 @@ public static class CornerRules
         var on = place - edge.At;
         return Vector2.Dot(on, to) > -60f && (to.X * on.Y - to.Y * on.X) * edge.Side > -20f && on.Length() < 1500f;
     }
+
+    // True when an older watched corner is now behind/beside the bot or occluded by a closer wall,
+    // so the bot releases it immediately and switches to the next visible corner instead of tracking around corners.
+    public static bool IsStaleOrPassed(Vector2 own, Vector2 way, CornerEdge edge, float freeToEdge)
+    {
+        var to = edge.At - own;
+        float dist = to.Length();
+        if (dist < Nearest * 0.65f || dist > Reach) return true;
+        if (way.LengthSquared() > 0.01f && Vector2.Dot(to, Vector2.Normalize(way)) < 36f) return true;
+        return freeToEdge < dist - 36f;
+    }
 }

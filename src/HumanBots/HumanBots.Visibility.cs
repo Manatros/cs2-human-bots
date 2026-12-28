@@ -19,10 +19,12 @@ public sealed partial class HumanBotsPlugin
     private const Contents SightMask = Contents.Solid | Contents.Window | Contents.PassBullets |
         Contents.CsgoMoveable | Contents.PhysicsProp | Contents.BlockLos;
 
-    // Combat also checks the first body on the line. Treat glass and penetrable
-    // cover conservatively because a physics trace does not measure penetration.
-    private const Contents ContactMask = SightMask | Masks.Shot | Contents.CsgoOpaque |
-        Contents.WorldGeometry | Contents.StaticLevel;
+    // Combat checks solid world/prop geometry and player hitboxes, deliberately stripping
+    // PassBullets and Window so bots do not freeze when enemies are visible through glass, fences or thin cover.
+    // Truly bulletproof glass is still handled separately by TrackBlockedGlass after consecutive 0-damage hits.
+    private const Contents ContactMask = (Masks.Shot & ~(Contents.Window | Contents.PassBullets)) |
+        Contents.Solid | Contents.CsgoMoveable | Contents.PhysicsProp |
+        Contents.BlockLos | Contents.CsgoOpaque | Contents.WorldGeometry | Contents.StaticLevel;
 
     private LineStatus CheckObjectiveLine(int slot, Vector3 point)
     {
@@ -84,8 +86,24 @@ public sealed partial class HumanBotsPlugin
         var eye = pos with { Z = pos.Z + pawn.ViewOffset.Z };
         var head = at with { Z = at.Z + other.ViewOffset.Z };
         var top = CheckLine(pawn, eye, head, other);
-        return _sightFrame[pair] = top == LineStatus.Clear ? top :
-            VisibilityRules.Combine(top, CheckLine(pawn, eye, head with { Z = head.Z - 16 }, other));
+        if (top == LineStatus.Clear) return _sightFrame[pair] = top;
+        var mid = VisibilityRules.Combine(top, CheckLine(pawn, eye, head with { Z = head.Z - 16 }, other));
+        if (mid == LineStatus.Clear) return _sightFrame[pair] = mid;
+        // A peeking player may expose a shoulder/arm while head/chest center is still behind a corner.
+        var toTarget = new System.Numerics.Vector2(head.X - eye.X, head.Y - eye.Y);
+        float len = toTarget.Length();
+        if (len > 1f)
+        {
+            var side = new Vector3(-toTarget.Y / len * 10f, toTarget.X / len * 10f, 0f);
+            var chest = head with { Z = head.Z - 14f };
+            var left = CheckLine(pawn, eye, chest + side, other);
+            if (left == LineStatus.Clear) return _sightFrame[pair] = left;
+            mid = VisibilityRules.Combine(mid, left);
+            var right = CheckLine(pawn, eye, chest - side, other);
+            if (right == LineStatus.Clear) return _sightFrame[pair] = right;
+            mid = VisibilityRules.Combine(mid, right);
+        }
+        return _sightFrame[pair] = mid;
     }
 
     private LineStatus ContactAimLine(CCSPlayerPawn pawn, Vector3 eye, Vector3 head, CCSPlayerPawn target)

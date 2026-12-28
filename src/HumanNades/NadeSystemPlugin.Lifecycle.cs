@@ -41,6 +41,7 @@ public partial class NadeSystemPlugin : BasePlugin
         On<EventBombBeginplant>((e, _) => { if (e.Userid is { IsValid: true } p) _plantingBots.Add((uint)p.Index); return HookResult.Continue; });
         On<EventBombAbortplant>((e, _) => { if (e.Userid is { IsValid: true } p) _plantingBots.Remove((uint)p.Index); return HookResult.Continue; });
         On<EventBombPlanted>((e, _) => { _plantingBots.Clear(); return HookResult.Continue; });
+        On<EventGrenadeThrown>((e, _) => { if (e.Userid is { IsValid: true } p) _nativeThrown.Add((uint)p.Index); return HookResult.Continue; });
         On<EventWeaponFire>(OnWeaponFire);
         On<EventPlayerSound>(OnPlayerSound);
         RegisterListener<Listeners.OnMapStart>(_ =>
@@ -52,6 +53,7 @@ public partial class NadeSystemPlugin : BasePlugin
             _roundCountByTeam.Clear();
             _roundCountByBot.Clear();
             _replayBots.Clear();
+            _nativeThrown.Clear();
             _plantingBots.Clear();
             _smokeCooldownBots.Clear();
             _roundSpendPerBot.Clear();

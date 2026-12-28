@@ -33,8 +33,9 @@ foreach (var tone in Enum.GetValues<VoiceTone>())
     var y = VoiceFx.Shape(Speechlike(2.0), Raw, plain, d);
     Check(y.Length > VoiceFx.Rate, $"{tone}: too short, {y.Length}");
     Check(y.All(float.IsFinite) && y.Max(Math.Abs) <= 0.9f, $"{tone}: peak {y.Max(Math.Abs)}");
+    Check(y.SequenceEqual(VoiceFx.Shape(Speechlike(2.0), Raw, plain with { Pitch = 1.16 }, d with { Pitch = 0.87, Melody = 12 })), $"{tone}: pitch controls cannot warp natural speech");
     double hz = Hz(VoiceFx.Shape(Tone(200, 2.0), Raw, plain, d)[4800..^4800], VoiceFx.Rate);
-    Check(Math.Abs(hz / (200 * d.Pitch) - 1) < 0.02, $"{tone}: height {hz:0.0}");
+    Check(Math.Abs(hz / 200 - 1) < 0.02, $"{tone}: height {hz:0.0}");
 }
 {
     float[] Wave(double semitones) { double ph = 0; return Enumerable.Range(0, Raw * 2).Select(i => { ph += 2 * Math.PI * 150 * Math.Pow(2, semitones / 12 * Math.Sin(2 * Math.PI * 1.5 * i / Raw)) / Raw; return (float)(0.2 * Math.Sin(ph) + 0.1 * Math.Sin(2 * ph)); }).ToArray(); }

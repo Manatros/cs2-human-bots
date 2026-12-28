@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Cvars;
+using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Timers;
 using CounterStrikeSharp.API.Modules.Utils;
 using System;
@@ -13,19 +14,50 @@ namespace NadeSystem;
 public partial class NadeSystemPlugin : BasePlugin
 {
     private const ulong InAttackButton = (ulong)PlayerButtons.Attack;
+    private const ulong InAttack2Button = (ulong)PlayerButtons.Attack2;
+    private const ulong InJumpButton = (ulong)PlayerButtons.Jump;
+    private int _nadeLookOffset = -1;
+    private int _realThrowsOk, _realThrowsAborted;
+    private readonly HashSet<uint> _nativeThrown = new();
 
     // ═══════════════════════════════════════════════════════════
-    //  Human-Rule Grenade Throw Cycle
+    //  Real Human-Rule Grenade Throw Cycle (Zero Artificial Projectile Spawns)
     //  Strict CS2 player parity:
-    //  - Real per-bot inventory limits including carried grenades (1 smoke, 1 HE, 1 molly, <=2 flashes, <=4 total)
-    //  - If bot already owns the grenade in inventory, consumes that real item without double-charging
-    //  - Strict buy-time cash deduction when buying from reserve (no free grenades past spend cap)
-    //  - Cannot throw while planting, defusing, on a ladder, blinded, firing, or facing away
-    //  - Real 0.65s draw + pin-pull vulnerability (movement held, attack suppressed, grenade equipped)
-    //  - Clean temp-grenade cleanup on round end / abort / death (including dropped world items) + refund on live abort
-    //  - Real 0.85s post-throw rifle re-equip vulnerability (attack suppressed)
-    //  - No teammate/self flash immunity, no decoy-flash loop
+    //  - Outside buy time/zone, bots may ONLY throw grenades actually carried in inventory
+    //  - Equip real grenade weapon via SwitchBotWeapon + verify BotActiveWeaponDef
+    //  - Aim bot smoothly to inverse-kinematics (aimPitch, aimYaw) via native CCSBot look-at
+    //  - Pull pin & release via real InjectUsercmd (IN_ATTACK / IN_ATTACK2 / IN_JUMP)
+    //  - CS2 natively spawns the projectile with full weapon info & consumes inventory item
+    //  - Abort cleanly if killed, interrupted, unequipped, or team-unsafe; re-equip rifle after release
     // ═══════════════════════════════════════════════════════════
+
+    private unsafe bool AimBotForThrow(CCSBot brain, NumVec3 target, float seconds)
+    {
+        if (_nadeLookOffset == -1)
+        {
+            int spot = Schema.GetSchemaOffset("CCSBot", "m_lookAtSpot");
+            int dur = Schema.GetSchemaOffset("CCSBot", "m_lookAtSpotDuration");
+            int inh = Schema.GetSchemaOffset("CCSBot", "m_inhibitLookAroundTimestamp");
+            _nadeLookOffset = spot > 0 && dur - spot == 16 && spot - inh == 8 ? spot : -2;
+        }
+        if (_nadeLookOffset < 0 || brain.Handle == 0) return false;
+        int* state = (int*)(brain.Handle + _nadeLookOffset - 4);
+        int* prio = (int*)(brain.Handle + _nadeLookOffset + 12);
+        if (*state is < 0 or > 2 || *prio is < 0 or > 3) { _nadeLookOffset = -2; return false; }
+        float now = Server.CurrentTime;
+        brain.LookAtSpot.X = target.X;
+        brain.LookAtSpot.Y = target.Y;
+        brain.LookAtSpot.Z = target.Z;
+        brain.LookAtSpotDuration = seconds;
+        brain.LookAtSpotTimestamp = now;
+        brain.LookAtSpotAngleTolerance = 2.5f;
+        brain.LookAtSpotClearIfClose = false;
+        brain.LookAtSpotAttack = false;
+        brain.InhibitLookAroundTimestamp = now + MathF.Max(seconds, 1.5f);
+        *prio = 2; // LookHigh
+        *state = 1;
+        return true;
+    }
 
     private static float Timescale()
     {
@@ -57,7 +89,7 @@ public partial class NadeSystemPlugin : BasePlugin
         float dx = pos.X - g.ProjectilePosition.X;
         float dy = pos.Y - g.ProjectilePosition.Y;
         float dz = (pos.Z + EyeZOf(pawn)) - g.ProjectilePosition.Z;
-        if (!HumanNadeRules.IsWithinHandRange(dx, dy, dz)) return false;
+        if (!HumanNadeRules.IsHarmfulHandRange(g.GrenadeType, dx, dy, dz)) return false;
         return FacesThrowDirection(pawn, g);
     }
 
@@ -95,6 +127,12 @@ public partial class NadeSystemPlugin : BasePlugin
         bool isCT = bot.TeamNum == (int)CsTeam.CounterTerrorist;
         var (wepName, wepDef) = GrenadeWeaponInfo(gtype, isCT);
         bool ownsRealGrenade = HasWeaponDef(pawn, wepDef);
+        float buyTime = ConVar.Find("mp_buytime")?.GetPrimitiveValue<float>() ?? 20f;
+        float elapsed = _freezeEndTime > 0f ? MathF.Max(0f, Server.CurrentTime - _freezeEndTime) : 0f;
+        // Strict human parity: outside buy zone/time, bots can ONLY throw grenades they actually carry in inventory.
+        if (!HumanNadeRules.CanAcquireForThrow(ownsRealGrenade, pawn.InBuyZone, elapsed, buyTime))
+            return;
+        if (_api == null) return;
 
         // Strict per-bot CS2 inventory cap across ALL modes (counting both already-thrown AND currently-carried grenades).
         uint botIdx = (uint)bot.Index;
@@ -266,11 +304,12 @@ public partial class NadeSystemPlugin : BasePlugin
         catch { }
     }
 
-    // Real human throw cycle:
-    // 1) Equip grenade + suppress fire + stop briefly (0.65s draw & pin pull).
-    // 2) Re-verify alive, uninterrupted, facing throw direction & within 52u hand range.
-    //    On abort/round-end: clean up temp grenade (and dropped world item if dead), refund if alive abort.
-    // 3) Release projectile from bot's eye/hand, consume the grenade weapon (real or temp), switch back to rifle (0.85s deploy).
+    // Real human throw cycle (100% engine-native throw, zero artificial projectile spawning):
+    // 1) Equip real grenade weapon + hold still + aim smoothly to inverse-kinematics (aimPitch, aimYaw).
+    // 2) After draw window, verify alive, uninterrupted, team-safe, AND grenade is actually active in hand.
+    // 3) Pull pin and release via real InjectUsercmd (IN_ATTACK / IN_ATTACK2 / IN_JUMP) so CS2 spawns the
+    //    real projectile with full weapon info and consumes the inventory item natively.
+    // 4) Confirm weapon consumed, switch back to primary weapon, and release after re-equip window.
     private void BeginHumanThrow(CCSPlayerController bot, GrenadeData g, string gtype, string reason,
         bool ownsRealGrenade, int chargedCost, string wepName, ushort wepDef)
     {
@@ -281,195 +320,183 @@ public partial class NadeSystemPlugin : BasePlugin
         int gen = _throwGen;
         var startOrigin = bot.PlayerPawn?.Value?.AbsOrigin;
         var startPos = startOrigin != null ? new NumVec3(startOrigin.X, startOrigin.Y, startOrigin.Z) : default;
+        var throwInput = HumanNadeRules.ComputeThrowInput(new NumVec3(g.ProjectileVelocity.X, g.ProjectileVelocity.Y, g.ProjectileVelocity.Z));
+        var throwDir = HumanNadeRules.DirectionOf(throwInput.AimPitch, throwInput.AimYaw);
 
         long moveHoldId = 0;
-        bool gaveTempGrenade = false;
+        bool gaveBoughtGrenade = false;
+        int carriedBefore = 0;
         var pawn = bot.PlayerPawn?.Value;
-        if (pawn != null && pawn.IsValid)
+        if (pawn == null || !pawn.IsValid)
         {
-            try
+            AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, false, chargedCost, startPos);
+            return;
+        }
+        try
+        {
+            if (!ownsRealGrenade && bot.GiveNamedItem(wepName) != nint.Zero)
+                gaveBoughtGrenade = true;
+            carriedBefore = CountWeaponDef(pawn, wepDef);
+            if (carriedBefore <= 0 || _api == null)
             {
-                if (!ownsRealGrenade && bot.GiveNamedItem(wepName) != nint.Zero)
-                    gaveTempGrenade = true;
-                _api?.SuppressUsercmd(slot, InAttackButton, RealMs(HumanNadeRules.TotalCycleSeconds));
-                _api?.SwitchBotWeapon(slot, wepDef);
-                if (_api != null) moveHoldId = _api.StartUsercmdMovement(slot, 0f, 0f);
+                AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
+                return;
             }
-            catch (Exception ex) { Server.PrintToConsole($"[HumanNades] draw prep warning: {ex.Message}"); }
+            _api.SuppressUsercmd(slot, InAttackButton | InAttack2Button, RealMs(0.52f));
+            _api.Lock(slot, BotControllerApi.LockTarget.Slot4);
+            _api.SwitchBotWeapon(slot, wepDef);
+            moveHoldId = _api.StartUsercmdMovement(slot, 0f, 0f);
+            if (pawn.Bot is { } brain && pawn.AbsOrigin is { } o)
+            {
+                var eye = new NumVec3(o.X, o.Y, o.Z + EyeZOf(pawn));
+                AimBotForThrow(brain, eye + throwDir * 600f, 1.6f);
+            }
+        }
+        catch (Exception ex)
+        {
+            Server.PrintToConsole($"[HumanNades] draw prep warning: {ex.Message}");
+            AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
+            return;
         }
 
-        AddTimer(HumanNadeRules.DrawSeconds, () =>
+        // Pin-pull & release stage after grenade equip + aim lineup (0.60s).
+        AddTimer(0.60f, () =>
         {
-            if (moveHoldId > 0)
-            {
-                try { _api?.CancelUsercmdMovement(slot, moveHoldId); } catch { }
-            }
-
             var b = Utilities.GetPlayerFromSlot(slot);
             var p = b?.PlayerPawn?.Value;
             bool validBot = b != null && b.IsValid && b.UserId == userId;
 
             _throwReason = reason;
-            // The second look with the grenade in the hand: did a mate step into it meanwhile?
-            if (gen != _throwGen || _roundOver || !validBot || p == null || !CanBotThrowState(b!, p, g)
-                || gtype == "flash" && !FlashIsSafe(b!, g, Utilities.GetPlayers(), FlashFlight))
+            var activeWep = p?.WeaponServices?.ActiveWeapon.Value;
+            bool activeOk = activeWep != null && activeWep.IsValid && activeWep.AttributeManager.Item.ItemDefinitionIndex == wepDef;
+            if (gen != _throwGen || _roundOver || !validBot || p == null || !activeOk || !CanBotThrowState(b!, p, g)
+                || gtype == "flash" && !FlashIsSafe(b!, g, Utilities.GetPlayers(), FlashFlight)
+                || HumanNadeRules.IsHarmfulType(gtype) && !HarmfulThrowIsSafe(b!, p, g, Utilities.GetPlayers()))
             {
-                // Always clean up temp grenade BEFORE returning so it never leaks into the next round or onto the ground.
-                if (gaveTempGrenade)
+                if (moveHoldId > 0) try { _api?.CancelUsercmdMovement(slot, moveHoldId); } catch { }
+                AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
+                return;
+            }
+
+            // Refresh exact lineup aim through pin-pull and release.
+            if (p.Bot is { } brain && p.AbsOrigin is { } o)
+            {
+                var eye = new NumVec3(o.X, o.Y, o.Z + EyeZOf(p));
+                AimBotForThrow(brain, eye + throwDir * 600f, 0.55f);
+            }
+
+            try
+            {
+                // Arm CS2's native CBaseCSGrenade state machine directly on the equipped weapon entity so CS2's own
+                // ThrowGrenade() launches the real projectile from the bot's eye/aim with full weapon metadata and inventory consumption.
+                _nativeThrown.Remove(botIdx);
+                var nade = activeWep!.As<CBaseCSGrenade>();
+                float now = Server.CurrentTime;
+                nade.Redraw = false;
+                nade.PinPulled = true;
+                nade.PinPullTime = now;
+                nade.ThrowStrength = throwInput.Mode switch
                 {
-                    if (validBot && p != null && p.IsValid && b!.PawnIsAlive)
-                        try { RemoveGrenadeWeapon(p, wepDef); } catch { }
-                    else
-                        RemoveDroppedTempGrenade(wepName, startPos);
-                }
-                // Refund cash and counts if aborted before release while alive in the same round.
-                if (gen == _throwGen && !_roundOver && validBot && b!.PawnIsAlive)
+                    HumanNadeRules.ThrowMode.Right => 0.0f,
+                    HumanNadeRules.ThrowMode.Medium => 0.5f,
+                    _ => 1.0f
+                };
+                nade.ThrowTime = now + 0.14f;
+                if (throwInput.Mode == HumanNadeRules.ThrowMode.JumpLeft)
                 {
-                    if (chargedCost > 0 && b.InGameMoneyServices is { } m)
-                    {
-                        m.Account += chargedCost;
-                        Utilities.SetStateChanged(b, "CCSPlayerController", "m_pInGameMoneyServices");
-                        _roundSpendPerBot[botIdx] = Math.Max(0, _roundSpendPerBot.GetValueOrDefault(botIdx) - chargedCost);
-                        _roundNadeMoneyPerBot[botIdx] = _roundNadeMoneyPerBot.GetValueOrDefault(botIdx) + chargedCost;
-                    }
-                    DecrementCount(gtype, teamNum);
-                    DecrementBotCount(gtype, botIdx);
+                    nade.JumpThrow = true;
+                    _api?.InjectUsercmd(slot, InJumpButton, RealMs(0.10f));
                 }
-                if (validBot && p != null && p.IsValid && b!.PawnIsAlive)
-                {
-                    int backDef = BestGunDef(p);
-                    if (backDef > 0) try { _api?.SwitchBotWeapon(slot, backDef); } catch { }
-                }
-                _replayBots.Remove(botIdx);
+            }
+            catch (Exception ex)
+            {
+                Server.PrintToConsole($"[HumanNades] real throw arm warning: {ex.Message}");
+                if (moveHoldId > 0) try { _api?.CancelUsercmdMovement(slot, moveHoldId); } catch { }
+                AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
                 return;
             }
 
             _throwReason = reason;
             LogThrow(b!, g);
-            SpawnProjectile(b!, g);
 
-            // Always consume the grenade item (both real owned grenades and temporary draw grenades) so it can never be thrown twice.
-            if (ownsRealGrenade || gaveTempGrenade)
-                try { RemoveGrenadeWeapon(p, wepDef); } catch { }
-
-            int gunDef = BestGunDef(p);
-            if (gunDef > 0)
-                try { _api?.SwitchBotWeapon(slot, gunDef); } catch { }
-
-            AddTimer(HumanNadeRules.ReequipSeconds, () =>
+            // Release movement hold & verify native grenade consumption after CS2 ThrowGrenade() executes (0.14s + 0.34s margin).
+            AddTimer(0.48f, () =>
             {
-                if (gen == _throwGen) _replayBots.Remove(botIdx);
+                if (moveHoldId > 0) try { _api?.CancelUsercmdMovement(slot, moveHoldId); } catch { }
+                try { _api?.Unlock(slot, BotControllerApi.LockKind.Weapon); } catch { }
+                var b2 = Utilities.GetPlayerFromSlot(slot);
+                var p2 = b2?.PlayerPawn?.Value;
+                bool aliveSame = gen == _throwGen && !_roundOver && b2 != null && b2.IsValid && b2.UserId == userId && p2 != null && p2.IsValid && b2.PawnIsAlive;
+                if (!aliveSame)
+                {
+                    AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
+                    return;
+                }
+                bool thrown = _nativeThrown.Remove(botIdx) || CountWeaponDef(p2!, wepDef) < carriedBefore;
+                if (thrown)
+                {
+                    _realThrowsOk++;
+                    if (_realThrowsOk % 5 == 1)
+                        Server.PrintToConsole($"[HumanNades] real_throw confirmed ok={_realThrowsOk} aborted={_realThrowsAborted} type={gtype}");
+                    int gunDef = BestGunDef(p2!);
+                    if (gunDef > 0) try { _api?.SwitchBotWeapon(slot, gunDef); } catch { }
+                    AddTimer(0.55f, () =>
+                    {
+                        if (gen == _throwGen) _replayBots.Remove(botIdx);
+                    }, TimerFlags.STOP_ON_MAPCHANGE);
+                }
+                else
+                {
+                    // Native release did not consume the grenade (interrupted/blocked): clean up & refund consistently.
+                    AbortThrowCleanup(slot, botIdx, userId, teamNum, gen, gtype, wepName, wepDef, gaveBoughtGrenade, chargedCost, startPos);
+                }
             }, TimerFlags.STOP_ON_MAPCHANGE);
         }, TimerFlags.STOP_ON_MAPCHANGE);
     }
 
-    // Creates the grenade projectile at the bot's hand/eye (within tight 52u hand radius).
-    private void SpawnProjectile(CCSPlayerController bot, GrenadeData g)
+    private static int CountWeaponDef(CCSPlayerPawn pawn, ushort defIndex)
     {
-        static ushort GetItemIndex(string t) => t switch
+        int count = 0;
+        var weapons = pawn.WeaponServices?.MyWeapons;
+        if (weapons == null) return 0;
+        foreach (var h in weapons)
+            if (h.Value is { IsValid: true } w && w.AttributeManager.Item.ItemDefinitionIndex == defIndex) count++;
+        return count;
+    }
+
+    private void AbortThrowCleanup(int slot, uint botIdx, int? userId, int teamNum, int gen, string gtype,
+        string wepName, ushort wepDef, bool gaveBoughtGrenade, int chargedCost, NumVec3 startPos)
+    {
+        _realThrowsAborted++;
+        try { _api?.Unlock(slot, BotControllerApi.LockKind.Weapon); } catch { }
+        var b = Utilities.GetPlayerFromSlot(slot);
+        var p = b?.PlayerPawn?.Value;
+        bool validBot = b != null && b.IsValid && b.UserId == userId;
+
+        if (gaveBoughtGrenade)
         {
-            "smoke"   => 45,
-            "flash"   => 43,
-            "he"      => 44,
-            _         => 45,
-        };
-
-        var gtype = g.GrenadeType.ToLowerInvariant();
-        if (gtype == "decoy") return;
-
-        var velocity = new Vector(g.ProjectileVelocity.X, g.ProjectileVelocity.Y, g.ProjectileVelocity.Z);
-        float yaw = MathF.Atan2(velocity.Y, velocity.X) * (180f / MathF.PI);
-        float hDist = MathF.Sqrt(velocity.X * velocity.X + velocity.Y * velocity.Y);
-        float pitch = -MathF.Atan2(velocity.Z, hDist) * (180f / MathF.PI);
-        var angles = new QAngle(pitch, yaw, 0f);
-        var teamNum = bot.TeamNum;
-        var itemDef = (int)GetItemIndex(gtype);
-
-        Server.NextFrame(() =>
+            if (validBot && p != null && p.IsValid && b!.PawnIsAlive)
+                try { RemoveGrenadeWeapon(p, wepDef); } catch { }
+            else
+                RemoveDroppedTempGrenade(wepName, startPos);
+        }
+        if (gen == _throwGen && !_roundOver && validBot && b!.PawnIsAlive)
         {
-            try
+            if (chargedCost > 0 && b.InGameMoneyServices is { } m)
             {
-                var botPawn = bot.PlayerPawn?.Value;
-                if (botPawn == null || !botPawn.IsValid || !bot.PawnIsAlive || botPawn.AbsOrigin == null)
-                    return;
-
-                var eye = new NumVec3(botPawn.AbsOrigin.X, botPawn.AbsOrigin.Y, botPawn.AbsOrigin.Z + EyeZOf(botPawn));
-                var rec = new NumVec3(g.ProjectilePosition.X, g.ProjectilePosition.Y, g.ProjectilePosition.Z);
-                var rel = HumanNadeRules.ReleaseOrigin(eye, rec);
-                var origin = new Vector(rel.X, rel.Y, rel.Z);
-
-                if (gtype == "flash")
-                {
-                    var flash = Utilities.CreateEntityByName<CFlashbangProjectile>("flashbang_projectile");
-                    if (flash == null) return;
-                    flash.TeamNum             = teamNum;
-                    flash.Thrower.Raw         = botPawn.EntityHandle.Raw;
-                    flash.OriginalThrower.Raw = botPawn.EntityHandle.Raw;
-                    flash.OwnerEntity.Raw     = botPawn.EntityHandle.Raw;
-                    flash.InitialPosition.X   = origin.X;
-                    flash.InitialPosition.Y   = origin.Y;
-                    flash.InitialPosition.Z   = origin.Z;
-                    flash.InitialVelocity.X   = velocity.X;
-                    flash.InitialVelocity.Y   = velocity.Y;
-                    flash.InitialVelocity.Z   = velocity.Z;
-                    flash.Elasticity          = 0.33f;
-                    flash.Teleport(origin, angles, velocity);
-                    flash.DispatchSpawn();
-                    flash.Teleport(origin, angles, velocity);
-                    AnnounceGrenadeThrow(bot, gtype);
-                    return;
-                }
-
-                if (gtype == "smoke")
-                {
-                    var smoke = _smokeCreate.Invoke(
-                        origin.Handle, origin.Handle,
-                        velocity.Handle, velocity.Handle,
-                        botPawn.Handle, itemDef, teamNum);
-                    if (smoke == null || !smoke.IsValid) return;
-                    smoke.TeamNum             = teamNum;
-                    smoke.Thrower.Raw         = botPawn.EntityHandle.Raw;
-                    smoke.OriginalThrower.Raw = botPawn.EntityHandle.Raw;
-                    smoke.OwnerEntity.Raw     = botPawn.EntityHandle.Raw;
-                    AnnounceGrenadeThrow(bot, gtype);
-                    return;
-                }
-
-                if (gtype == "he")
-                {
-                    var he = _heCreate.Invoke(
-                        origin.Handle, origin.Handle,
-                        velocity.Handle, velocity.Handle,
-                        botPawn.Handle, itemDef);
-                    if (he == null || !he.IsValid) return;
-                    he.TeamNum             = teamNum;
-                    he.Thrower.Raw         = botPawn.EntityHandle.Raw;
-                    he.OriginalThrower.Raw = botPawn.EntityHandle.Raw;
-                    he.OwnerEntity.Raw     = botPawn.EntityHandle.Raw;
-                    AnnounceGrenadeThrow(bot, gtype);
-                    return;
-                }
-
-                if (gtype is "molotov" or "incgrenade")
-                {
-                    int molotovItemDef = (teamNum == (int)CsTeam.CounterTerrorist) ? 48 : 46;
-                    var molotov = _molotovCreate.Invoke(
-                        origin.Handle, origin.Handle,
-                        velocity.Handle, velocity.Handle,
-                        botPawn.Handle, molotovItemDef);
-                    if (molotov == null || !molotov.IsValid) return;
-                    molotov.TeamNum             = teamNum;
-                    molotov.Thrower.Raw         = botPawn.EntityHandle.Raw;
-                    molotov.OriginalThrower.Raw = botPawn.EntityHandle.Raw;
-                    molotov.OwnerEntity.Raw     = botPawn.EntityHandle.Raw;
-                    AnnounceGrenadeThrow(bot, gtype);
-                    return;
-                }
+                m.Account += chargedCost;
+                Utilities.SetStateChanged(b, "CCSPlayerController", "m_pInGameMoneyServices");
+                _roundSpendPerBot[botIdx] = Math.Max(0, _roundSpendPerBot.GetValueOrDefault(botIdx) - chargedCost);
+                _roundNadeMoneyPerBot[botIdx] = _roundNadeMoneyPerBot.GetValueOrDefault(botIdx) + chargedCost;
             }
-            catch (Exception ex)
-            {
-                Server.PrintToConsole($"[NadeSystem] SpawnProjectile error: {ex.Message}");
-            }
-        });
+            DecrementCount(gtype, teamNum);
+            DecrementBotCount(gtype, botIdx);
+        }
+        if (validBot && p != null && p.IsValid && b!.PawnIsAlive)
+        {
+            int backDef = BestGunDef(p);
+            if (backDef > 0) try { _api?.SwitchBotWeapon(slot, backDef); } catch { }
+        }
+        _replayBots.Remove(botIdx);
     }
 }

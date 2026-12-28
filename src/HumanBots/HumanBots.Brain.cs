@@ -36,7 +36,8 @@ internal sealed class BrainState
     public float React = 1f, Focus = 1f;      // factors on the round profile, applied by RefreshProfile
     public int Enemy = -1;                    // contact in progress
     public float ContactAt = -99f, LastSeenAt = -99f;
-    public Vector3 ContactFrom, ContactPos;
+    public Vector3 ContactFrom, ContactPos, LastPeek;
+    public bool PeekPending;
     public ContactKind Kind;
     public bool Shot, WaitingForCone;
     public float ConeAt = -1f, Click;         // when the crosshair was on him, and how long the finger needs from there
@@ -82,6 +83,9 @@ public sealed partial class HumanBotsPlugin
     private BrainMode _brainMode = BrainMode.On;
     private bool _brainLog;
     private readonly Dictionary<int, BrainState> _brains = new();
+    private readonly TeamClearMemory _clearMem = new();
+    private readonly Dictionary<int, float> _nextTeammateAngleCheck = new();
+    private int _sectorSplits, _startleShots, _peekEdgeHolds;
     private readonly AngleMemory _noAngles = new();
     private AngleMemory? _angles;
     private string _anglesMap = "";
@@ -277,6 +281,7 @@ public sealed partial class HumanBotsPlugin
     private void BrainRoundStart(List<CCSPlayerController> bots)
     {
         _brains.Clear(); _corners.Clear(); _jumps.Clear(); _fields.Clear();
+        _clearMem.Clear(); _nextTeammateAngleCheck.Clear();
         ForgetCovers();
         PreparePrediction();
         // The warmup and a restart are not part of the match.
@@ -311,6 +316,8 @@ public sealed partial class HumanBotsPlugin
         _coverWatch.Remove(slot);
         _corners.Remove(slot);
         _jumps.Remove(slot);
+        _clearMem.ForgetSlot(slot);
+        _nextTeammateAngleCheck.Remove(slot);
     }
 
     private BrainState BrainOf(int slot)
@@ -349,9 +356,10 @@ public sealed partial class HumanBotsPlugin
                 var eye = pos with { Z = pos.Z + pawn.ViewOffset.Z };
                 WatchContact(st, id, b, bot, pawn, brain, eye, now);
                 if (on) NoteTurn(st, b, pawn, brain, now);
-                if (on) GuardView(st, b, bot, pawn, brain, pos, eye, now);
+                bool holdingPeek = on && HoldRecentPeek(st, b, bot, pawn, brain, eye, now);
+                if (on && !holdingPeek) GuardView(st, b, bot, pawn, brain, pos, eye, now);
                 if (on) WalkCorner(st, pawn, brain, now);
-                if (!on || now < b.NextThinkAt || !Anticipation.Due(tick, ordinal, _round.Count)) continue;
+                if (!on || holdingPeek || now < b.NextThinkAt || !Anticipation.Due(tick, ordinal, _round.Count)) continue;
                 Think(st, id, b, bot, pawn, brain, pos, eye, now);
             }
             catch (Exception ex)
@@ -376,9 +384,12 @@ public sealed partial class HumanBotsPlugin
         LineStatus contact = ContactLine(bot, enemy);
         var at = new Vector3(o.X, o.Y, o.Z);
         var head = at with { Z = at.Z + enemyPawn.ViewOffset.Z };
+        bool spraying = st.Shots >= 1 && now - st.LastShotAt < 0.28f;
         if (!b.Watched && contact != LineStatus.Unknown && ActiveWeapon(bot) is { } gun && IsKnownWeapon(gun))
         {
-            LineStatus aim = contact == LineStatus.Clear ? ContactAimLine(pawn, eye, head, enemyPawn) : LineStatus.Unknown;
+            // During an active spray, recoil compensation pulls EyeAngles below chest height; do not cut off the spray
+            // on bullet 2 because the aim ray touches low cover while recoiled bullets still hit the target.
+            LineStatus aim = contact == LineStatus.Clear && !spraying ? ContactAimLine(pawn, eye, head, enemyPawn) : LineStatus.Unknown;
             if (VisibilityRules.HoldFire(contact, aim))
             {
                 try { _api!.SuppressUsercmd(st.Slot, InAttack, RealMs(VisibilityRules.FireHoldSeconds)); }
@@ -396,16 +407,20 @@ public sealed partial class HumanBotsPlugin
         b.Met[enemy.Slot] = b.LastSeenAt = now;
         b.Enemy = enemy.Slot;
         b.ContactPos = at;
+        b.LastPeek = head;
+        b.PeekPending = true;
         b.LastTrack = b.LastTrack.See(enemy.Slot, at, now);
+        _clearMem.InvalidateNear(st.IsCt, at, 360f, now);
         if (!fresh)
         {
             if (!b.Watched && b.WaitingForCone && !b.Shot)
             {
                 float error = MathF.Min(GazeError(pawn, eye, head), GazeError(pawn, eye, head with { Z = head.Z - 16 }));
                 bool panic = now - b.ContactAt >= LookPhysics.LongestAim;
-                if (b.ConeAt < 0f && !LookPhysics.AwaitCone(error, LookPhysics.Width(Vector3.Distance(eye, head)), now - b.ContactAt, false)) b.ConeAt = now;
+                float coneFocus = st.BaseFocus * b.Focus;
+                if (b.ConeAt < 0f && !LookPhysics.AwaitCone(error, LookPhysics.Width(Vector3.Distance(eye, head)), now - b.ContactAt, false, coneFocus)) b.ConeAt = now;
                 b.WaitingForCone = !panic && LookPhysics.HoldTrigger(now, b.ConeAt, b.Click);
-                if (b.WaitingForCone) _api!.SuppressUsercmd(st.Slot, InAttack, RealMs(0.025f));
+                if (b.WaitingForCone) _api!.SuppressUsercmd(st.Slot, InAttack, RealMs(0.018f));
             }
             return;
         }
@@ -453,10 +468,12 @@ public sealed partial class HumanBotsPlugin
         // Turn-gate: avoid firing mid-swing on large off-gaze turns unless panic-firing.
         bool panicFire = _rng.NextDouble() < MistakeRules.PanicTurnFireChance(st.Skills.EloOf(Skill.Aim), dist);
         float width = LookPhysics.Width(dist);
-        float turnGate = LookPhysics.Travel(st.Skills.EloOf(Skill.Aim), offGaze, width);
-        b.WaitingForCone = LookPhysics.AwaitCone(offGaze, width, 0, panicFire);
+        float focusDeg = st.BaseFocus * b.Focus;
+        float turnGate = LookPhysics.Travel(st.Skills.EloOf(Skill.Aim), offGaze, width, focusDeg);
+        b.WaitingForCone = LookPhysics.AwaitCone(offGaze, width, 0, panicFire, focusDeg);
 
-        b.Click = st.BaseAttackDelay * c.Reaction;
+        // Humans click as the crosshair arrives (median 0 ms); engine AttackDelay already runs on top.
+        b.Click = MathF.Min(0.018f, st.BaseAttackDelay * c.Reaction * 0.4f);
         b.ConeAt = b.WaitingForCone ? -1f : now;
         float suppressSec = LookPhysics.FirstShot(stopToShot, panicFire ? 0f : turnGate, b.Click, c.ExtraDelay);
         if (suppressSec > 0.02f)
@@ -593,6 +610,15 @@ public sealed partial class HumanBotsPlugin
         }
 
         ThinkCorner(st, id, b, pawn, pos, eye, now);
+        // Mark the room cell the bot occupies (and the visible cone directly in front of him) clear for his own team.
+        _clearMem.MarkCleared(st.IsCt, st.Slot, pos, now);
+        if (!NoTrace && FreeAhead(eye, pawn.EyeAngles.Y, pawn) >= 200f)
+        {
+            float fwdRad = pawn.EyeAngles.Y * MathF.PI / 180f;
+            _clearMem.MarkCleared(st.IsCt, st.Slot, pos + new Vector3(MathF.Cos(fwdRad) * 180f, MathF.Sin(fwdRad) * 180f, 0f), now);
+        }
+        // If a teammate steps into the angle this bot is watching expecting an enemy, drop that angle (and rare natural startle).
+        if (b.HasSteadyGaze && !b.Running && CheckTeammateEnteredAngle(st, b, bot, pawn, pos, eye, now)) return;
         if (LookAtSound(st, b, pawn, brain, pos, eye, now)) return;
         if (LookEnded(brain)) b.GazeUntil = 0f; // the game dropped the look: take it again before it turns him somewhere
         else if (GameLooksAt(b, brain, out int prio) is { } spot)
@@ -626,7 +652,7 @@ public sealed partial class HumanBotsPlugin
         if (now >= b.NextAttentionAt)
         {
             // Nobody concentrates all the time. When unfocused, hold a steady lazy angle instead of letting CS2 spin.
-            b.Attentive = _rng.NextDouble() < SkillRules.Mix(0.35f, 0.98f, sense);
+            b.Attentive = _rng.NextDouble() < SkillRules.Mix(0.55f, 0.99f, sense);
             b.NextAttentionAt = now + Between(2.0, 4.0);
         }
 
@@ -641,6 +667,24 @@ public sealed partial class HumanBotsPlugin
         // An enemy behind a wall: he counts on him and gets quiet, but his crosshair stays on the line where somebody can appear.
         var seen = b.Mind.Where(e => !e.Blind).ToList();
         if (b.Mind.FirstOrDefault(e => e.Blind) is { Weight: > 0f } hidden) ConsiderQuietWalk(st, b, Vector3.Distance(pos, hidden.Pos), speed, sense, now);
+        int enemiesAlive = _cachedUnits.Count(u => u.IsCt != st.IsCt);
+        bool confirmedLast = enemiesAlive == 1 && seen.Any(e => e.Fresh && e.Urgent);
+        // Sector splitting at higher ranks: prefer angles not already covered by a nearby teammate unless confirmed last enemy.
+        if (seen.Count > 1 && st.Rank.Elo >= 11000 && !confirmedLast)
+        {
+            var uncovered = seen.Where(e => !_clearMem.IsAngleCoveredByTeammate(st.IsCt, st.Slot, pos, e.Pos, now, st.Rank.Elo, confirmedLast)).ToList();
+            if (uncovered.Count > 0 && uncovered.Count < seen.Count)
+            {
+                seen = uncovered;
+                _sectorSplits++;
+            }
+        }
+        // Skip routine habit checks on cells trusted-cleared by this bot or a trusted teammate.
+        if (seen.Count > 1)
+        {
+            var uncleared = seen.Where(e => e.Fresh || !_clearMem.IsTrustedClear(st.IsCt, st.Slot, e.Pos, now, st.Rank.Elo, trustRoll: 0.35f)).ToList();
+            if (uncleared.Count > 0) seen = uncleared;
+        }
         int current = GazeGate.Current(seen, b.GazeId, eye, b.HasSteadyGaze ? b.GazeAt : null);
         int next = Anticipation.Gaze(seen, current, now - b.GazeSince, _rng, sense, eye);
         if (next < 0)
@@ -706,6 +750,7 @@ public sealed partial class HumanBotsPlugin
             if (!Look(st, b, brain, eye, want.Pos, want.Fresh ? LookHigh : LookMedium, now)) { LoseReadiness(st, b); return; }
             b.GazeUntil = now + 1.8f;
         }
+        _clearMem.ReportSector(st.IsCt, st.Slot, pos, GazeGate.Yaw(pos, want.Pos), want.Pos, now, confirmedLast);
 
         // Ready = he stands or creeps, and the crosshair waits at the right place.
         float off = GazeError(pawn, eye, want.Pos with { Z = want.Pos.Z + EyeHeight });
@@ -844,6 +889,81 @@ public sealed partial class HumanBotsPlugin
 
     // Every tick. The game or another plugin drops the look or gives the game's own look-around free again, and a point he walks up to ends at his feet.
     // Waiting for the next thought was long enough to turn him around.
+    private bool HoldRecentPeek(BotRoundState st, BrainState b, CCSPlayerController bot, CCSPlayerPawn pawn, CCSBot brain, Vector3 eye, float now)
+    {
+        if (!b.PeekPending || brain.IsEnemyVisible || b.Enemy < 0) return false;
+        float age = now - b.LastSeenAt;
+        bool interrupted = st.ViewToken != 0 || st.KnifeLocked || pawn.IsDefusing || pawn.BlindUntilTime > now
+            || st.LastHurtAt > b.LastSeenAt || st.Hold is HoldKind.FakePlant or HoldKind.FakeDefuse
+            || pawn.ActualMoveType == MoveType_t.MOVETYPE_LADDER || AimsAtCover(st.Slot, now)
+            || HoldingGrenade(bot) || _nav.TryGetValue(st.Slot, out var nav) && nav.Mode == NavMode.Throw;
+        bool enemyAlive = Utilities.GetPlayerFromSlot(b.Enemy) is { IsValid: true, PawnIsAlive: true };
+        Vector3 holdTarget = b.LastPeek;
+        bool clear = !interrupted && !ViewRules.AtHisFeet(eye, holdTarget) && CheckLine(pawn, eye, holdTarget) == LineStatus.Clear;
+        // If the enemy ducked behind cover, derive and hold the nearest visible re-peek edge around that cover instead of flicking away or staring into the wall.
+        if (!clear && !interrupted && enemyAlive && age is >= 0f and <= 1.15f && !NoTrace)
+        {
+            float far = new System.Numerics.Vector2(b.LastPeek.X - eye.X, b.LastPeek.Y - eye.Y).Length();
+            if (ViewRules.DerivePeekCorner(eye, b.LastPeek, yaw => FreeTo(eye, yaw, MathF.Min(far + 60f, 1600f), b.LastPeek.Z)) is { } edge
+                && !ViewRules.AtHisFeet(eye, edge))
+            {
+                holdTarget = edge;
+                clear = true;
+                _peekEdgeHolds++;
+            }
+        }
+        if (!GazeGate.KeepPeek(age, enemyAlive, clear, interrupted))
+        {
+            b.PeekPending = false;
+            return false;
+        }
+        const string owner = "recent-peek";
+        if (!_arbiter.TryAcquire(st.Slot, BotResource.View, ArbPriority.Tactics, owner, 0.05f, now)) return false;
+        if (!NativeLook(brain, holdTarget, 0.05f, LookMedium, now))
+        {
+            _arbiter.Release(st.Slot, BotResource.View, owner);
+            return false;
+        }
+        b.HasSteadyGaze = false;
+        b.GazeUntil = 0f;
+        b.LookReason = owner;
+        return true;
+    }
+
+    // Detects a teammate walking into the cone this bot is watching expecting an enemy:
+    // immediately drops the redundant angle to pick an uncovered one, with a rare rank-scaled startle misfire.
+    private bool CheckTeammateEnteredAngle(BotRoundState st, BrainState b, CCSPlayerController bot, CCSPlayerPawn pawn, Vector3 pos, Vector3 eye, float now)
+    {
+        if (now < _nextTeammateAngleCheck.GetValueOrDefault(st.Slot, 0f)) return false;
+        _nextTeammateAngleCheck[st.Slot] = now + 0.35f;
+        float watchYaw = pawn.EyeAngles.Y;
+        bool expectingEnemy = b.Ready || b.LookReason is "fresh" or "urgent" or "noise" or "hit";
+        foreach (var u in _cachedUnits)
+        {
+            if (u.IsCt != st.IsCt || u.Slot == st.Slot) continue;
+            float dist = Vector3.Distance(pos, u.Pos);
+            if (dist < 60f || dist > 900f) continue;
+            float off = MathF.Abs(GazeGate.Wrap(GazeGate.Yaw(pos, u.Pos) - watchYaw));
+            if (off > 24f) continue;
+            if (CheckLine(pawn, eye, u.Pos with { Z = u.Pos.Z + EyeHeight }) != LineStatus.Clear) continue;
+            var eval = TeamClearMemory.EvaluateTeammateEntry(off, dist, expectingEnemy, st.Skills[Skill.Composure], _rng.NextSingle());
+            if (!eval.DropAngle) continue;
+            if (eval.StartleShot && _api != null && ActiveWeapon(bot) is { } gun && IsKnownWeapon(gun) && !st.KnifeLocked)
+            {
+                // Single brief startled tap on delayed friend-or-foe ID (never sustained intentional TK).
+                try { _api.InjectUsercmd(st.Slot, InAttack, RealMs(0.05f)); _startleShots++; }
+                catch (Exception ex) { WarnApi("InjectUsercmd/Startle", st.Slot, ex); }
+            }
+            // Drop this angle immediately so the bot switches to an uncovered angle on next mind selection.
+            b.GazeId = -1;
+            b.HasSteadyGaze = false;
+            b.GazeUntil = 0f;
+            b.NextThinkAt = now + 0.05f;
+            return false;
+        }
+        return false;
+    }
+
     private void GuardView(BotRoundState st, BrainState b, CCSPlayerController bot, CCSPlayerPawn pawn, CCSBot brain, Vector3 pos, Vector3 eye, float now)
     {
         if (_lookOffset <= 0 || brain.IsEnemyVisible || AimsAtCover(st.Slot, now)) return;
@@ -901,18 +1021,25 @@ public sealed partial class HumanBotsPlugin
             return;
         }
         var way = b.Trail.Direction;
+        var eye = EyeOf(pawn, pos);
+        float speed = pawn.AbsVelocity.Length2D();
         float back = MathF.Abs(GazeGate.Wrap(MathF.Atan2(way.Y, way.X) * 180f / MathF.PI - pawn.EyeAngles.Y));
-        // Slowing down at the end of a run, or some steps backwards or sideways while he watches something: the eyes stay where they are.
-        if (pawn.AbsVelocity.Length2D() < 70f || back > 75f && (!b.Trail.Steady || !b.Gate.Allows(back, GazeCause.Path, now, b.Trail.Straight)))
+        // Never walk back-first into an uncleared room: when moving forward into a cell that is not trusted-clear,
+        // release stale rearward gaze and face forward to clear the room/next visible corner.
+        var aheadPos = pos + new Vector3(way.X * 160f, way.Y * 160f, 0f);
+        bool enteringUncleared = speed >= 90f && !_clearMem.IsTrustedClear(st.IsCt, st.Slot, aheadPos, now, st.Rank.Elo, trustRoll: 0.35f);
+        bool gazeBlocked = b.HasSteadyGaze && !NoTrace && FreeAhead(eye, GazeGate.Yaw(pos, b.GazeAt), pawn) < MathF.Min(180f, Vector3.Distance(pos, b.GazeAt) - 32f);
+        // Slowing down at the end of a run, or some steps backwards or sideways while watching a clear angle: keep view.
+        if (speed < 70f || !enteringUncleared && !gazeBlocked && back > 75f && (!b.Trail.Steady || !b.Gate.Allows(back, GazeCause.Path, now, b.Trail.Straight)))
         {
-            if (!b.HasSteadyGaze || Vector3.Distance(pos, b.GazeAt) < 120f) HoldView(st, b, pawn, pos, "hold_run");
-            if (now > b.GazeUntil - 0.5f && Look(st, b, brain, EyeOf(pawn, pos), b.GazeAt, LookMedium, now)) b.GazeUntil = now + 1.8f;
+            if (!b.HasSteadyGaze || Vector3.Distance(pos, b.GazeAt) < 120f || gazeBlocked) HoldView(st, b, pawn, pos, "hold_run");
+            if (now > b.GazeUntil - 0.5f && Look(st, b, brain, eye, b.GazeAt, LookMedium, now)) b.GazeUntil = now + 1.8f;
             return;
         }
         // Somebody may stand behind the corner he comes to: the crosshair waits at its edge.
         bool corner = false;
-        if (CornerLook(st, pos, now) is { } edge && MathF.Abs(GazeGate.Wrap(edge - MathF.Atan2(way.Y, way.X) * 180f / MathF.PI)) < 70f
-            && b.Gate.Allows(GazeGate.Wrap(edge - pawn.EyeAngles.Y), GazeCause.Path, now, b.Trail.Straight)) // from his view, not only from his way
+        if (CornerLook(st, pos, eye, way, now) is { } edge && MathF.Abs(GazeGate.Wrap(edge - MathF.Atan2(way.Y, way.X) * 180f / MathF.PI)) < 75f
+            && (enteringUncleared || gazeBlocked || b.Gate.Allows(GazeGate.Wrap(edge - pawn.EyeAngles.Y), GazeCause.Path, now, b.Trail.Straight)))
         {
             (corner, way) = (true, new System.Numerics.Vector2(MathF.Cos(edge * MathF.PI / 180f), MathF.Sin(edge * MathF.PI / 180f)));
         }
@@ -922,7 +1049,7 @@ public sealed partial class HumanBotsPlugin
         b.HasSteadyGaze = true;
         b.GazeId = -1;
         b.LookReason = corner ? "corner" : "path";
-        if (Look(st, b, brain, EyeOf(pawn, pos), target with { Z = pos.Z }, LookMedium, now)) b.GazeUntil = now + 1.8f;
+        if (Look(st, b, brain, eye, target with { Z = pos.Z }, LookMedium, now)) b.GazeUntil = now + 1.8f;
     }
 
     // Shared bounds-checked reader for the native look state/priority adjacent to m_lookAtSpot.
@@ -1163,8 +1290,22 @@ public sealed partial class HumanBotsPlugin
             before = nav.Mode switch { NavMode.Tether or NavMode.Post => nav, NavMode.Spot => nav.After, _ => null };
         }
         float skill = st.Skills[Skill.Positioning];
+        var pawn = bot.PlayerPawn.Value;
+        float CoverScore(Vector3 spot)
+        {
+            if (NoTrace || pawn is not { IsValid: true }) return 1f;
+            var spotEye = spot with { Z = spot.Z + EyeHeight };
+            var targetHead = target with { Z = target.Z + EyeHeight };
+            bool sightClear = CheckLine(pawn, spotEye, targetHead) == LineStatus.Clear;
+            if (!sightClear) return 0f; // never move behind a wall where the watched angle is occluded
+            float yaw = GazeGate.Yaw(spot, target);
+            float nearestCover = MathF.Min(
+                MathF.Min(FreeBody(spot, yaw + 90f, 260f, pawn), FreeBody(spot, yaw - 90f, 260f, pawn)),
+                FreeBody(spot, yaw + 180f, 260f, pawn));
+            return ViewRules.HoldCoverBonus(sightClear, nearestCover);
+        }
         var best = Angles.Watching(target, st.IsCt, pos, 150f, 850f)
-            .Select(c => (Cell: c, Score: Anticipation.PlaceScore(Angles.Usual(c.Pos, st.IsCt), id.Reads.Burnt(c.Pos), Vector3.Distance(c.Pos, pos), skill) * Between(0.75, 1.25)))
+            .Select(c => (Cell: c, Score: Anticipation.PlaceScore(Angles.Usual(c.Pos, st.IsCt), id.Reads.Burnt(c.Pos), Vector3.Distance(c.Pos, pos), skill) * CoverScore(c.Pos) * Between(0.75, 1.25)))
             .OrderByDescending(c => c.Score).FirstOrDefault();
         if (best.Cell == null || best.Score < 0.2f) return;
         if (nav is { Issued: true }) Release(st.Slot, nav);
@@ -1283,7 +1424,7 @@ public sealed partial class HumanBotsPlugin
         Log($"brain corners: mode={_cornerMode.ToString().ToLowerInvariant()} seen={_cornersSeen} cares={_cornerLooks} wide={_cornersWide} ticks={_cornerTicks} blocked={_cornerBlocked} looks={string.Join('/', _cornerWhy)}");
         int n = _contactKinds.Sum();
         if (n == 0) return;
-        Log($"brain stats: contacts={n} expected={_contactKinds[0]} known={_contactKinds[1]} surprise={_contactKinds[2]} gazes={_gazes} relocations={_relocations} quiet_walks={_quietWalks} glass_aborts={_glassAborts} places={_angles?.Cells ?? 0}");
+        Log($"brain stats: contacts={n} expected={_contactKinds[0]} known={_contactKinds[1]} surprise={_contactKinds[2]} gazes={_gazes} relocations={_relocations} quiet_walks={_quietWalks} glass_aborts={_glassAborts} peek_edges={_peekEdgeHolds} sector_splits={_sectorSplits} startles={_startleShots} places={_angles?.Cells ?? 0}");
         foreach (var ((tier, kind), list) in _shotTimes.OrderBy(k => k.Key.Tier).ThenBy(k => k.Key.Kind))
         {
             var sorted = list.Order().ToList();

@@ -193,13 +193,13 @@ public sealed partial class HumanBotsPlugin
 
     private static readonly (int Elo, double Yaw, double Vision, double Dot)[] AimFeelCurve =
     [
-        (3000, 190, 1800, 0.72),
-        (5000, 230, 2100, 0.68),
-        (10000, 280, 2450, 0.62),
-        (15000, 340, 2800, 0.56),
-        (20000, 410, 3200, 0.50),
-        (25000, 480, 3600, 0.44),
-        (32000, 720, 4500, 0.35),
+        (3000, 210, 1800, 0.72),
+        (5000, 260, 2100, 0.68),
+        (10000, 330, 2450, 0.62),
+        (15000, 420, 2800, 0.56),
+        (20000, 540, 3200, 0.50),
+        (25000, 660, 3600, 0.44),
+        (32000, 820, 4500, 0.35),
     ];
 
     private sealed class SavedCvar
@@ -431,7 +431,21 @@ public sealed partial class HumanBotsPlugin
 
     private void NoteObjective(CCSPlayerController? p)
     {
-        if (_round.Count > 0 && p is { IsValid: true }) NoiseOf(p.Slot).ObjectiveAt = Server.CurrentTime;
+        if (_round.Count == 0 || p is not { IsValid: true }) return;
+        float now = Server.CurrentTime;
+        NoiseOf(p.Slot).ObjectiveAt = now;
+        // Audible plant/defuse sound gives nearby opposing bots a directional bearing (never concealed exact wall coordinates)
+        // so they look toward the sound instead of running back-first away from it.
+        if (PositionOf(p) is not { } pos || p.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist)) return;
+        bool actorCt = p.Team == CsTeam.CounterTerrorist;
+        float range = actorCt ? DefuseRules.DefuseHeardRange : HearsPlant;
+        foreach (var u in _cachedUnits)
+        {
+            if (u.IsCt == actorCt || !_round.TryGetValue(u.Slot, out var st)) continue;
+            if (Vector3.Distance(u.Pos, pos) > range) continue;
+            NoteDirection(st, u.Pos, pos, now, shot: true, silenced: false, hit: false);
+            _clearMem.InvalidateNear(u.IsCt, pos, 420f, now);
+        }
     }
 
     private static int CvarInt(string name, int fallback)
@@ -554,6 +568,7 @@ public sealed partial class HumanBotsPlugin
             if (IsKnownWeapon(weapon)) _econ.NoteGun(attackerCt, attacker.Slot, BurstWeaponOf(attacker, weapon));
             if (_round.Count > 0 && PositionOf(victim) is { } deathPos)
             {
+                _clearMem.InvalidateNear(victimCt, deathPos, 480f, Server.CurrentTime);
                 // Teammates see where somebody fell, not where the killer stands.
                 NoticeDeath(victim, victimCt, attacker, deathPos, Server.CurrentTime);
                 if (IsKnownWeapon(weapon) && KillerPosition(victim, attacker, victimCt) is { } killerPos) LearnHotspot(deathPos, killerPos, victimCt);

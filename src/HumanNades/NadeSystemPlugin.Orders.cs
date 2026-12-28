@@ -48,8 +48,9 @@ public partial class NadeSystemPlugin
         if (type == "decoy") return "type";
         if (GetActiveLivePawn(bot) is not { AbsOrigin: { } pos } pawn) return "bot";
         float dx = pos.X - g.ProjectilePosition.X, dy = pos.Y - g.ProjectilePosition.Y, dz = pos.Z + EyeZOf(pawn) - g.ProjectilePosition.Z;
-        if (!HumanNadeRules.IsWithinHandRange(dx, dy, dz)) return "zone";
+        if (!HumanNadeRules.IsHarmfulHandRange(type, dx, dy, dz)) return "zone";
         if (!FacesThrowDirection(pawn, g)) return "facing";
+        if (HumanNadeRules.IsHarmfulType(type) && !HarmfulThrowIsSafe(bot, pawn, g, Utilities.GetPlayers())) return "unsafe_self";
         uint index = (uint)bot.Index;
         if (_replayBots.Contains(index)) return "busy";
         if (IsOnCooldown(g.Id)) return "cooldown";
