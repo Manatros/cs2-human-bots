@@ -95,9 +95,9 @@ public sealed partial class HumanBotsPlugin
 
     private void RegisterOrders()
     {
-        RegisterEventHandler<EventPlayerPing>(OnPlayerPing);
-        RegisterEventHandler<EventBombDropped>(OnBombDropped);
-        RegisterEventHandler<EventBombPickup>(OnBombPickup);
+        On<EventPlayerPing>(OnPlayerPing);
+        On<EventBombDropped>(OnBombDropped);
+        On<EventBombPickup>(OnBombPickup);
         AddCommandListener("say", OnSay);
         AddCommandListener("say_team", OnSay);
         foreach (var name in RadioCommands) AddCommandListener(name, OnRadioCommand);
@@ -252,13 +252,19 @@ public sealed partial class HumanBotsPlugin
         foreach (var u in mine)
         {
             var st = _round[u.Slot];
+            if (order.UserId != null) TemperStop(u.Slot, "human order");
             if (u.Slot == fetcher) continue;
-            if (st.Pers.IgnoresTeamCalls && _rng.NextDouble() >= 0.45) continue; // ego players follow about every second call
-            if (st.Hold is HoldKind.Smoke or HoldKind.SmokeFade or HoldKind.Abort or HoldKind.TriggerDisc) ReleaseHold(st);
+            // Rank-scaled IGL leadership reward: non-ego teammates always follow explicit human calls (1.0),
+            // and ego bots rally noticeably better than on bot-only calls (0.45 -> 0.58..0.92).
+            float followChance = order.UserId != null
+                ? PositionRules.HumanIglFollowChance(st.Rank.Elo, st.Pers.IgnoresTeamCalls, order.Soft)
+                : (st.Pers.IgnoresTeamCalls ? 0.45f : 1.0f);
+            if (followChance < 0.99f && _rng.NextDouble() >= followChance) continue;
+            if (st.Hold is HoldKind.Smoke or HoldKind.SmokeFade or HoldKind.Abort or HoldKind.TriggerDisc || (order.UserId != null && st.Hold == HoldKind.Bait)) ReleaseHold(st);
             st.Stubborn = st.IsLurkSplit;
             st.AbortUntil = 0f;
             st.OrderUntil = float.MaxValue;
-            float enemy = NearestEnemy(units, isCt, u.Pos);
+            float enemy = NearestKnownEnemy(u, now);
 
             switch (order.Kind)
             {
@@ -341,6 +347,9 @@ public sealed partial class HumanBotsPlugin
 
         ClearOrderEffects(isCt, "order replaced");
         _orders[i] = order;
+        _humanLedRound[i] = true;
+        TrainerNoteHumanCall(caller, isPositionClaim: false);
+        if (kind is OrderKind.Site or OrderKind.Fake or OrderKind.Split) PlanOf(isCt).Called = true;
         bool rebuild = IsFreeze ? !soft : kind is OrderKind.Fake or OrderKind.Split;
         if (rebuild && OrderTactic(order, isCt) is { } tactic) SwitchTactic(isCt, tactic, learn: false);
         ActivateOrder(isCt);
@@ -424,6 +433,8 @@ public sealed partial class HumanBotsPlugin
         bool isCt = caller.Team == CsTeam.CounterTerrorist;
         if (OrderBlocked(isCt) is { } blocked) return blocked;
         string label = buy.ToString().ToLowerInvariant();
+        _humanLedRound[SideIndex(isCt)] = true;
+        TrainerNoteHumanCall(caller, isPositionClaim: false);
         Log($"order [{(isCt ? "CT" : "T")}] buy {label}");
         if (IsFreeze)
         {
@@ -442,14 +453,16 @@ public sealed partial class HumanBotsPlugin
     private int SaveWeaponsNow(bool isCt)
     {
         int saving = 0;
+        float now = Server.CurrentTime;
         var units = Snapshot();
         foreach (var u in units)
         {
             if (u.IsCt != isCt || !_round.TryGetValue(u.Slot, out var st) || !u.Ctrl.IsBot || u.Ctrl.HasBeenControlledByPlayerThisRound) continue;
             if (st.Hold == HoldKind.Save || ReadLoadout(u.Ctrl).Primary is not { } gun || !Rifles.Contains(gun)) continue;
-            if (NearestEnemy(units, isCt, u.Pos) < SaveEnemyDist) continue;
+            if (NearestKnownEnemy(u, now) < SaveEnemyDist) continue;
             if (_bombPlanted && _bombPos is { } bomb && Vector3.Distance(u.Pos, bomb) <= SaveMinBombDist) continue;
             if (!StartHold(st, HoldKind.Save, 60f, SaveEnemyDist, walk: false)) continue;
+            TemperStop(u.Slot, "human save order");
             st.SaveRolled = true;
             saving++;
         }
@@ -465,9 +478,11 @@ public sealed partial class HumanBotsPlugin
         var buy = MakeTeamBuy(team, loadouts, isCt, fun: null, buyOverride);
         foreach (var bot in team)
         {
+            if (HasTemperAct(bot.Slot, TemperAct.ForceBuy)) TemperStop(bot.Slot, "human buy order");
             var id = _identities[bot.Slot];
             var plan = BuildBuyPlan(RankOf(id), id.Personality, Money(bot), loadouts[bot.Slot], buy, gotDrop: false, isHeroAk: false,
-                EcoPenalty(bot.Slot, id), out _);
+                EcoPenalty(bot.Slot, id), out _, takesAwp: buy.AwpSlot == bot.Slot);
+            if (_round.TryGetValue(bot.Slot, out var st)) plan = WithGrenades(plan, RankOf(id), st, Money(bot), loadouts[bot.Slot], buy, id.Personality);
             ScheduleBuyPlan(_api, bot, plan);
         }
     }
@@ -482,7 +497,8 @@ public sealed partial class HumanBotsPlugin
         if (_dropUsed.Contains(caller.Slot)) return "one drop per round";
         if (ReadLoadout(caller).Primary != null) return "you already have a primary weapon";
 
-        var team = AliveBots(isCt).Where(b => _identities.ContainsKey(b.Slot)).OrderByDescending(Money).ToList();
+        // Strict CS2 buy-zone parity: donor must also be inside the buy zone during buy time.
+        var team = AliveBots(isCt).Where(b => _identities.ContainsKey(b.Slot) && b.PlayerPawn.Value?.InBuyZone == true).OrderByDescending(Money).ToList();
         var hasGun = team.ToDictionary(b => b.Slot, b => ReadLoadout(b).Primary != null);
         string[] guns = isCt ? ["m4a1_silencer", "famas", "mp9"] : ["ak47", "galilar", "mac10"];
         foreach (var gun in guns)
@@ -495,6 +511,7 @@ public sealed partial class HumanBotsPlugin
             catch (Exception ex) { WarnApi("GiveNamedItem", caller.Slot, ex); return "the drop failed"; }
             account.Account = Math.Max(0, account.Account - cost);
             NotifyMoneyChanged(donor);
+            if (HasTemperAct(donor.Slot, TemperAct.NoDrop)) TemperStop(donor.Slot, "human drop");
             _dropUsed.Add(caller.Slot);
             string pretty = PrettyWeapon(gun);
             TeamChat(donor, Pick($"dropped you a {pretty}", $"{pretty} for you", $"here, {pretty}"), ChatPriority.High);
@@ -549,7 +566,18 @@ public sealed partial class HumanBotsPlugin
     {
         if (player != null && (!player.IsValid || player.IsBot)) return HookResult.Continue;
         string text = (cmd.ArgCount == 2 ? cmd.GetArg(1) : cmd.ArgString).Trim().Trim('"').Trim();
-        if (text.Length is < 2 or > 80 || text[0] != '!') return HookResult.Continue;
+        if (text.Length is < 2 or > 80) return HookResult.Continue;
+        bool isTeamChat = cmd.GetArg(0).Equals("say_team", StringComparison.OrdinalIgnoreCase);
+        // Natural first-person team-chat position claims ("i go b", "playing mid", "ich geh a") work without '!'.
+        if (text[0] != '!')
+        {
+            if (isTeamChat && IsLivingHuman(player) && PositionRules.ParseNaturalClaim(text) is { } claim)
+            {
+                try { Tell(player, ClaimHumanPosition(player!, claim.Zone, claim.Sticky)); }
+                catch (Exception ex) { Log($"WARNING natural claim failed: {ex.Message}"); }
+            }
+            return HookResult.Continue;
+        }
         try
         {
             if (!HandleChatCommand(player, text[1..])) return HookResult.Continue;
@@ -560,7 +588,7 @@ public sealed partial class HumanBotsPlugin
             return HookResult.Continue;
         }
         // Orders typed into all-chat are swallowed, so the enemy team cannot read them.
-        return cmd.GetArg(0).Equals("say", StringComparison.OrdinalIgnoreCase) ? HookResult.Handled : HookResult.Continue;
+        return !isTeamChat ? HookResult.Handled : HookResult.Continue;
     }
 
     // Returns false for text that is not a HumanBots command.
@@ -580,7 +608,7 @@ public sealed partial class HumanBotsPlugin
             case "roster":
                 foreach (var line in RosterLines()) Tell(player, line);
                 return true;
-            case "rank" or "preset" or "aimfeel" or "chat" or "voice" or "allchat" or "botlang":
+            case "rank" or "preset" or "aimfeel" or "chat" or "voice" or "allchat" or "comms" or "temper" or "botlang":
                 if (!HasConfigRights(player))
                 {
                     Reply($"!{name}: @css/root admin or offline LAN host only");
@@ -593,33 +621,49 @@ public sealed partial class HumanBotsPlugin
                     case "aimfeel": SetAimFeel(arg, Reply); break;
                     case "chat": SetChatLevel(arg, Reply); break;
                     case "voice": SetVoice(arg, Reply); break;
+                    case "comms": SetComms(arg, Reply); break;
+                    case "temper": SetTemper(arg, Reply); break;
                     case "botlang": SetLanguage(arg, Reply); break;
                     default: SetAllChat(arg, Reply); break;
                 }
                 return true;
-            case "a" or "b" or "mid" or "fake" or "split" or "eco" or "force" or "save" or "drop" or "auto":
+            case "a" or "b" or "mid" or "fake" or "split" or "rush" or "default" or "eco" or "force" or "save" or "drop" or "auto"
+                or "play" or "hold" or "pos" or "im" or "flash" or "smoke":
                 if (!IsLivingHuman(player))
                 {
                     Reply("team orders need a living player on T or CT");
                     return true;
                 }
-                if (HandleOrderCommand(player!, name, arg) is { } answer) Reply(answer);
+                if (HandleOrderCommand(player!, name, arg, parts.Length > 2 ? parts[2] : null) is { } answer) Reply(answer);
+                return true;
+            case "coach":
+                SetCoachMode(player, arg);
+                return true;
+            case "review":
+                PrintCoachReview(player);
                 return true;
             default:
                 return false;
         }
     }
 
-    private string? HandleOrderCommand(CCSPlayerController player, string name, string? arg)
+    private string? HandleOrderCommand(CCSPlayerController player, string name, string? arg, string? arg2 = null)
     {
         string site = arg?.ToUpperInvariant() is "A" or "B" ? arg.ToUpperInvariant() : "";
         return name switch
         {
             "a" or "b" => GiveOrder(player, OrderKind.Site, name.ToUpperInvariant(), soft: false),
             "mid" => GiveOrder(player, OrderKind.Site, "Mid", soft: false),
+            "rush" when site.Length == 0 => "usage: !rush a|b",
+            "rush" => GiveOrder(player, OrderKind.Site, site, soft: false),
+            "default" => GiveOrder(player, OrderKind.Hold, "", soft: false),
             "fake" or "split" when site.Length == 0 => $"usage: !{name} a|b",
             "fake" => GiveOrder(player, OrderKind.Fake, site, soft: false),
             "split" => GiveOrder(player, OrderKind.Split, site, soft: false),
+            "play" or "hold" or "pos" or "im" when arg?.Equals("clear", StringComparison.OrdinalIgnoreCase) == true => ClearMyClaim(player),
+            "play" or "hold" or "pos" or "im" when arg == null => "usage: !play a|b|mid [match|clear]",
+            "play" or "hold" or "pos" or "im" => ClaimHumanPosition(player, arg!, arg2?.Equals("match", StringComparison.OrdinalIgnoreCase) == true),
+            "flash" or "smoke" => RequestTeamUtility(player, name),
             "eco" => GiveBuyOrder(player, BuyOverride.Eco),
             "force" => GiveBuyOrder(player, BuyOverride.Force),
             "save" => GiveBuyOrder(player, BuyOverride.Save),
@@ -628,11 +672,22 @@ public sealed partial class HumanBotsPlugin
         };
     }
 
+    private string ClearMyClaim(CCSPlayerController player)
+    {
+        if (player.UserId is { } uid)
+        {
+            _humanClaims.Remove(uid);
+            _humanLastCtZone.Remove(uid);
+        }
+        return "position claim cleared";
+    }
+
     private void PrintHelp(CCSPlayerController? player)
     {
-        Tell(player, "orders: !a !b !mid | !fake a|b | !split a|b | !eco !force !save | !drop | !auto (also pings and radio)");
+        Tell(player, "orders: !a !b !mid !rush a|b !default | !fake a|b !split a|b | !flash !smoke | !eco !force !save | !drop | !auto");
+        Tell(player, "position & trainer: !play a|b|mid [match|clear] (or team-chat 'i go b') | !coach on|brief|off | !review");
         Tell(player, $"match (host/admin): !preset {string.Join("|", Presets.Keys)} | !rank <id|off>");
-        Tell(player, "match (host/admin): !aimfeel 0.5..1.5 | !chat 0|1|2 | !voice 0|1 | !allchat 0|1");
+        Tell(player, "match (host/admin): !aimfeel 0.5..1.5 | !chat 0|1|2 | !voice 0|1 | !allchat 0|1 | !comms rank|full");
         Tell(player, "info: !roster | !bots | !botlang <auto|code>");
     }
 
@@ -815,7 +870,7 @@ public sealed partial class HumanBotsPlugin
         {
             if (gen != _roundGen || !_iglExternal || !IsEnabled) return;
             FlushIglState();
-            PollIglOrder();
+            Measured(nameof(PollIglOrder), PollIglOrder);
         }, TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
     }
 

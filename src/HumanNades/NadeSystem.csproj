@@ -15,6 +15,12 @@
 
   <ItemGroup>
     <PackageReference Include="CounterStrikeSharp.API" Version="1.0.380" PrivateAssets="all" ExcludeAssets="runtime" />
+    <ProjectReference Include="../BotControllerApi.Stub/BotControllerApi.Stub.csproj"
+                      UndefineProperties="OutDir;OutputPath;_CommandLineDefinedOutputPath">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
     <None Include="HUMANNADES;LICENSE;CHANGES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

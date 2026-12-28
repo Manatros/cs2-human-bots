@@ -1,0 +1,1884 @@
+{
+ "pack": "fixture",
+ "lang": "en",
+ "lines": [
+  {
+   "id": "fx.plan.t.default",
+   "situation": "plan.t.default",
+   "text": [
+    "alpha plan t default",
+    "bravo plan t default",
+    "cedar plan t default",
+    "delta plan t default",
+    "ember plan t default",
+    "frost plan t default"
+   ]
+  },
+  {
+   "id": "fx.plan.t.fast_exec",
+   "situation": "plan.t.fast_exec",
+   "text": [
+    "alpha plan t fast_exec",
+    "bravo plan t fast_exec",
+    "cedar plan t fast_exec",
+    "delta plan t fast_exec",
+    "ember plan t fast_exec",
+    "frost plan t fast_exec"
+   ]
+  },
+  {
+   "id": "fx.plan.t.slow_contact",
+   "situation": "plan.t.slow_contact",
+   "text": [
+    "alpha plan t slow_contact",
+    "bravo plan t slow_contact",
+    "cedar plan t slow_contact",
+    "delta plan t slow_contact",
+    "ember plan t slow_contact",
+    "frost plan t slow_contact"
+   ]
+  },
+  {
+   "id": "fx.plan.t.split_mid",
+   "situation": "plan.t.split_mid",
+   "text": [
+    "alpha plan t split_mid",
+    "bravo plan t split_mid",
+    "cedar plan t split_mid",
+    "delta plan t split_mid",
+    "ember plan t split_mid",
+    "frost plan t split_mid"
+   ]
+  },
+  {
+   "id": "fx.plan.t.aggro_rush",
+   "situation": "plan.t.aggro_rush",
+   "text": [
+    "alpha plan t aggro_rush",
+    "bravo plan t aggro_rush",
+    "cedar plan t aggro_rush",
+    "delta plan t aggro_rush",
+    "ember plan t aggro_rush",
+    "frost plan t aggro_rush"
+   ]
+  },
+  {
+   "id": "fx.plan.t.fake_hit",
+   "situation": "plan.t.fake_hit",
+   "text": [
+    "alpha plan t fake_hit",
+    "bravo plan t fake_hit",
+    "cedar plan t fake_hit",
+    "delta plan t fake_hit",
+    "ember plan t fake_hit",
+    "frost plan t fake_hit"
+   ]
+  },
+  {
+   "id": "fx.plan.t.lurk_split",
+   "situation": "plan.t.lurk_split",
+   "text": [
+    "alpha plan t lurk_split",
+    "bravo plan t lurk_split",
+    "cedar plan t lurk_split",
+    "delta plan t lurk_split",
+    "ember plan t lurk_split",
+    "frost plan t lurk_split"
+   ]
+  },
+  {
+   "id": "fx.plan.t.late_exec",
+   "situation": "plan.t.late_exec",
+   "text": [
+    "alpha plan t late_exec",
+    "bravo plan t late_exec",
+    "cedar plan t late_exec",
+    "delta plan t late_exec",
+    "ember plan t late_exec",
+    "frost plan t late_exec"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.standard_hold",
+   "situation": "plan.ct.standard_hold",
+   "text": [
+    "alpha plan ct standard_hold",
+    "bravo plan ct standard_hold",
+    "cedar plan ct standard_hold",
+    "delta plan ct standard_hold",
+    "ember plan ct standard_hold",
+    "frost plan ct standard_hold"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.passive_retake",
+   "situation": "plan.ct.passive_retake",
+   "text": [
+    "alpha plan ct passive_retake",
+    "bravo plan ct passive_retake",
+    "cedar plan ct passive_retake",
+    "delta plan ct passive_retake",
+    "ember plan ct passive_retake",
+    "frost plan ct passive_retake"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.aggro_info",
+   "situation": "plan.ct.aggro_info",
+   "text": [
+    "alpha plan ct aggro_info",
+    "bravo plan ct aggro_info",
+    "cedar plan ct aggro_info",
+    "delta plan ct aggro_info",
+    "ember plan ct aggro_info",
+    "frost plan ct aggro_info"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.heavy_anchor",
+   "situation": "plan.ct.heavy_anchor",
+   "text": [
+    "alpha plan ct heavy_anchor",
+    "bravo plan ct heavy_anchor",
+    "cedar plan ct heavy_anchor",
+    "delta plan ct heavy_anchor",
+    "ember plan ct heavy_anchor",
+    "frost plan ct heavy_anchor"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.gamble_stack",
+   "situation": "plan.ct.gamble_stack",
+   "text": [
+    "alpha plan ct gamble_stack",
+    "bravo plan ct gamble_stack",
+    "cedar plan ct gamble_stack",
+    "delta plan ct gamble_stack",
+    "ember plan ct gamble_stack",
+    "frost plan ct gamble_stack"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.anti_eco_long",
+   "situation": "plan.ct.anti_eco_long",
+   "text": [
+    "alpha plan ct anti_eco_long",
+    "bravo plan ct anti_eco_long",
+    "cedar plan ct anti_eco_long",
+    "delta plan ct anti_eco_long",
+    "ember plan ct anti_eco_long",
+    "frost plan ct anti_eco_long"
+   ]
+  },
+  {
+   "id": "fx.plan.ct.double_aggro",
+   "situation": "plan.ct.double_aggro",
+   "text": [
+    "alpha plan ct double_aggro",
+    "bravo plan ct double_aggro",
+    "cedar plan ct double_aggro",
+    "delta plan ct double_aggro",
+    "ember plan ct double_aggro",
+    "frost plan ct double_aggro"
+   ]
+  },
+  {
+   "id": "fx.plan.fun",
+   "situation": "plan.fun",
+   "text": [
+    "alpha plan fun",
+    "bravo plan fun",
+    "cedar plan fun",
+    "delta plan fun",
+    "ember plan fun",
+    "frost plan fun"
+   ]
+  },
+  {
+   "id": "fx.plan.pistol",
+   "situation": "plan.pistol",
+   "text": [
+    "alpha plan pistol",
+    "bravo plan pistol",
+    "cedar plan pistol",
+    "delta plan pistol",
+    "ember plan pistol",
+    "frost plan pistol"
+   ]
+  },
+  {
+   "id": "fx.plan.eco",
+   "situation": "plan.eco",
+   "text": [
+    "alpha plan eco",
+    "bravo plan eco",
+    "cedar plan eco",
+    "delta plan eco",
+    "ember plan eco",
+    "frost plan eco"
+   ]
+  },
+  {
+   "id": "fx.plan.force",
+   "situation": "plan.force",
+   "text": [
+    "alpha plan force",
+    "bravo plan force",
+    "cedar plan force",
+    "delta plan force",
+    "ember plan force",
+    "frost plan force"
+   ]
+  },
+  {
+   "id": "fx.plan.full_buy",
+   "situation": "plan.full_buy",
+   "text": [
+    "alpha plan full_buy",
+    "bravo plan full_buy",
+    "cedar plan full_buy",
+    "delta plan full_buy",
+    "ember plan full_buy",
+    "frost plan full_buy"
+   ]
+  },
+  {
+   "id": "fx.plan.ack",
+   "situation": "plan.ack",
+   "text": [
+    "alpha plan ack",
+    "bravo plan ack",
+    "cedar plan ack",
+    "delta plan ack",
+    "ember plan ack",
+    "frost plan ack"
+   ]
+  },
+  {
+   "id": "fx.plan.disagree",
+   "situation": "plan.disagree",
+   "text": [
+    "alpha plan disagree",
+    "bravo plan disagree",
+    "cedar plan disagree",
+    "delta plan disagree",
+    "ember plan disagree",
+    "frost plan disagree"
+   ]
+  },
+  {
+   "id": "fx.eco.hero_buy",
+   "situation": "eco.hero_buy",
+   "text": [
+    "alpha eco hero_buy",
+    "bravo eco hero_buy",
+    "cedar eco hero_buy",
+    "delta eco hero_buy",
+    "ember eco hero_buy",
+    "frost eco hero_buy"
+   ]
+  },
+  {
+   "id": "fx.eco.drop_give",
+   "situation": "eco.drop_give",
+   "text": [
+    "alpha eco drop_give",
+    "bravo eco drop_give",
+    "cedar eco drop_give",
+    "delta eco drop_give",
+    "ember eco drop_give",
+    "frost eco drop_give"
+   ]
+  },
+  {
+   "id": "fx.eco.drop_thanks",
+   "situation": "eco.drop_thanks",
+   "text": [
+    "alpha eco drop_thanks",
+    "bravo eco drop_thanks",
+    "cedar eco drop_thanks",
+    "delta eco drop_thanks",
+    "ember eco drop_thanks",
+    "frost eco drop_thanks"
+   ]
+  },
+  {
+   "id": "fx.eco.drop_beg",
+   "situation": "eco.drop_beg",
+   "text": [
+    "alpha eco drop_beg",
+    "bravo eco drop_beg",
+    "cedar eco drop_beg",
+    "delta eco drop_beg",
+    "ember eco drop_beg",
+    "frost eco drop_beg"
+   ]
+  },
+  {
+   "id": "fx.eco.broke",
+   "situation": "eco.broke",
+   "text": [
+    "alpha eco broke",
+    "bravo eco broke",
+    "cedar eco broke",
+    "delta eco broke",
+    "ember eco broke",
+    "frost eco broke"
+   ]
+  },
+  {
+   "id": "fx.eco.awp_buy",
+   "situation": "eco.awp_buy",
+   "text": [
+    "alpha eco awp_buy",
+    "bravo eco awp_buy",
+    "cedar eco awp_buy",
+    "delta eco awp_buy",
+    "ember eco awp_buy",
+    "frost eco awp_buy"
+   ]
+  },
+  {
+   "id": "fx.eco.saving",
+   "situation": "eco.saving",
+   "text": [
+    "alpha eco saving",
+    "bravo eco saving",
+    "cedar eco saving",
+    "delta eco saving",
+    "ember eco saving",
+    "frost eco saving"
+   ]
+  },
+  {
+   "id": "fx.mid.exec_now",
+   "situation": "mid.exec_now",
+   "text": [
+    "alpha mid exec_now",
+    "bravo mid exec_now",
+    "cedar mid exec_now",
+    "delta mid exec_now",
+    "ember mid exec_now",
+    "frost mid exec_now"
+   ]
+  },
+  {
+   "id": "fx.mid.fake_pivot",
+   "situation": "mid.fake_pivot",
+   "text": [
+    "alpha mid fake_pivot",
+    "bravo mid fake_pivot",
+    "cedar mid fake_pivot",
+    "delta mid fake_pivot",
+    "ember mid fake_pivot",
+    "frost mid fake_pivot"
+   ]
+  },
+  {
+   "id": "fx.mid.lurk_role",
+   "situation": "mid.lurk_role",
+   "text": [
+    "alpha mid lurk_role",
+    "bravo mid lurk_role",
+    "cedar mid lurk_role",
+    "delta mid lurk_role",
+    "ember mid lurk_role",
+    "frost mid lurk_role"
+   ]
+  },
+  {
+   "id": "fx.mid.decoy_role",
+   "situation": "mid.decoy_role",
+   "text": [
+    "alpha mid decoy_role",
+    "bravo mid decoy_role",
+    "cedar mid decoy_role",
+    "delta mid decoy_role",
+    "ember mid decoy_role",
+    "frost mid decoy_role"
+   ]
+  },
+  {
+   "id": "fx.mid.abort_push",
+   "situation": "mid.abort_push",
+   "text": [
+    "alpha mid abort_push",
+    "bravo mid abort_push",
+    "cedar mid abort_push",
+    "delta mid abort_push",
+    "ember mid abort_push",
+    "frost mid abort_push"
+   ]
+  },
+  {
+   "id": "fx.mid.rotate",
+   "situation": "mid.rotate",
+   "text": [
+    "alpha mid rotate",
+    "bravo mid rotate",
+    "cedar mid rotate",
+    "delta mid rotate",
+    "ember mid rotate",
+    "frost mid rotate"
+   ]
+  },
+  {
+   "id": "fx.mid.low_time",
+   "situation": "mid.low_time",
+   "text": [
+    "alpha mid low_time",
+    "bravo mid low_time",
+    "cedar mid low_time",
+    "delta mid low_time",
+    "ember mid low_time",
+    "frost mid low_time"
+   ]
+  },
+  {
+   "id": "fx.mid.man_advantage",
+   "situation": "mid.man_advantage",
+   "text": [
+    "alpha mid man_advantage",
+    "bravo mid man_advantage",
+    "cedar mid man_advantage",
+    "delta mid man_advantage",
+    "ember mid man_advantage",
+    "frost mid man_advantage"
+   ]
+  },
+  {
+   "id": "fx.mid.man_disadvantage",
+   "situation": "mid.man_disadvantage",
+   "text": [
+    "alpha mid man_disadvantage",
+    "bravo mid man_disadvantage",
+    "cedar mid man_disadvantage",
+    "delta mid man_disadvantage",
+    "ember mid man_disadvantage",
+    "frost mid man_disadvantage"
+   ]
+  },
+  {
+   "id": "fx.mid.quiet_round",
+   "situation": "mid.quiet_round",
+   "text": [
+    "alpha mid quiet_round",
+    "bravo mid quiet_round",
+    "cedar mid quiet_round",
+    "delta mid quiet_round",
+    "ember mid quiet_round",
+    "frost mid quiet_round"
+   ]
+  },
+  {
+   "id": "fx.info.first_contact",
+   "situation": "info.first_contact",
+   "text": [
+    "alpha info first_contact",
+    "bravo info first_contact",
+    "cedar info first_contact",
+    "delta info first_contact",
+    "ember info first_contact",
+    "frost info first_contact"
+   ]
+  },
+  {
+   "id": "fx.info.death",
+   "situation": "info.death",
+   "text": [
+    "alpha info death",
+    "bravo info death",
+    "cedar info death",
+    "delta info death",
+    "ember info death",
+    "frost info death"
+   ]
+  },
+  {
+   "id": "fx.info.death_awp",
+   "situation": "info.death_awp",
+   "text": [
+    "alpha info death_awp",
+    "bravo info death_awp",
+    "cedar info death_awp",
+    "delta info death_awp",
+    "ember info death_awp",
+    "frost info death_awp"
+   ]
+  },
+  {
+   "id": "fx.info.lit",
+   "situation": "info.lit",
+   "text": [
+    "alpha info lit",
+    "bravo info lit",
+    "cedar info lit",
+    "delta info lit",
+    "ember info lit",
+    "frost info lit"
+   ]
+  },
+  {
+   "id": "fx.info.bomb_seen_down",
+   "situation": "info.bomb_seen_down",
+   "text": [
+    "alpha info bomb_seen_down",
+    "bravo info bomb_seen_down",
+    "cedar info bomb_seen_down",
+    "delta info bomb_seen_down",
+    "ember info bomb_seen_down",
+    "frost info bomb_seen_down"
+   ]
+  },
+  {
+   "id": "fx.info.kill_confirm",
+   "situation": "info.kill_confirm",
+   "text": [
+    "alpha info kill_confirm",
+    "bravo info kill_confirm",
+    "cedar info kill_confirm",
+    "delta info kill_confirm",
+    "ember info kill_confirm",
+    "frost info kill_confirm"
+   ]
+  },
+  {
+   "id": "fx.micro.fake_plant",
+   "situation": "micro.fake_plant",
+   "text": [
+    "alpha micro fake_plant",
+    "bravo micro fake_plant",
+    "cedar micro fake_plant",
+    "delta micro fake_plant",
+    "ember micro fake_plant",
+    "frost micro fake_plant"
+   ]
+  },
+  {
+   "id": "fx.micro.fake_defuse",
+   "situation": "micro.fake_defuse",
+   "text": [
+    "alpha micro fake_defuse",
+    "bravo micro fake_defuse",
+    "cedar micro fake_defuse",
+    "delta micro fake_defuse",
+    "ember micro fake_defuse",
+    "frost micro fake_defuse"
+   ]
+  },
+  {
+   "id": "fx.micro.stick_defuse",
+   "situation": "micro.stick_defuse",
+   "text": [
+    "alpha micro stick_defuse",
+    "bravo micro stick_defuse",
+    "cedar micro stick_defuse",
+    "delta micro stick_defuse",
+    "ember micro stick_defuse",
+    "frost micro stick_defuse"
+   ]
+  },
+  {
+   "id": "fx.micro.ninja_defuse",
+   "situation": "micro.ninja_defuse",
+   "text": [
+    "alpha micro ninja_defuse",
+    "bravo micro ninja_defuse",
+    "cedar micro ninja_defuse",
+    "delta micro ninja_defuse",
+    "ember micro ninja_defuse",
+    "frost micro ninja_defuse"
+   ]
+  },
+  {
+   "id": "fx.micro.fake_reload",
+   "situation": "micro.fake_reload",
+   "text": [
+    "alpha micro fake_reload",
+    "bravo micro fake_reload",
+    "cedar micro fake_reload",
+    "delta micro fake_reload",
+    "ember micro fake_reload",
+    "frost micro fake_reload"
+   ]
+  },
+  {
+   "id": "fx.micro.trigger_discipline",
+   "situation": "micro.trigger_discipline",
+   "text": [
+    "alpha micro trigger_discipline",
+    "bravo micro trigger_discipline",
+    "cedar micro trigger_discipline",
+    "delta micro trigger_discipline",
+    "ember micro trigger_discipline",
+    "frost micro trigger_discipline"
+   ]
+  },
+  {
+   "id": "fx.micro.smoke_fade",
+   "situation": "micro.smoke_fade",
+   "text": [
+    "alpha micro smoke_fade",
+    "bravo micro smoke_fade",
+    "cedar micro smoke_fade",
+    "delta micro smoke_fade",
+    "ember micro smoke_fade",
+    "frost micro smoke_fade"
+   ]
+  },
+  {
+   "id": "fx.micro.wait_smoke",
+   "situation": "micro.wait_smoke",
+   "text": [
+    "alpha micro wait_smoke",
+    "bravo micro wait_smoke",
+    "cedar micro wait_smoke",
+    "delta micro wait_smoke",
+    "ember micro wait_smoke",
+    "frost micro wait_smoke"
+   ]
+  },
+  {
+   "id": "fx.micro.wide_swing",
+   "situation": "micro.wide_swing",
+   "text": [
+    "alpha micro wide_swing",
+    "bravo micro wide_swing",
+    "cedar micro wide_swing",
+    "delta micro wide_swing",
+    "ember micro wide_swing",
+    "frost micro wide_swing"
+   ]
+  },
+  {
+   "id": "fx.micro.jiggle",
+   "situation": "micro.jiggle",
+   "text": [
+    "alpha micro jiggle",
+    "bravo micro jiggle",
+    "cedar micro jiggle",
+    "delta micro jiggle",
+    "ember micro jiggle",
+    "frost micro jiggle"
+   ]
+  },
+  {
+   "id": "fx.micro.blinded",
+   "situation": "micro.blinded",
+   "text": [
+    "alpha micro blinded",
+    "bravo micro blinded",
+    "cedar micro blinded",
+    "delta micro blinded",
+    "ember micro blinded",
+    "frost micro blinded"
+   ]
+  },
+  {
+   "id": "fx.micro.reposition",
+   "situation": "micro.reposition",
+   "text": [
+    "alpha micro reposition",
+    "bravo micro reposition",
+    "cedar micro reposition",
+    "delta micro reposition",
+    "ember micro reposition",
+    "frost micro reposition"
+   ]
+  },
+  {
+   "id": "fx.micro.fake_worked",
+   "situation": "micro.fake_worked",
+   "text": [
+    "alpha micro fake_worked",
+    "bravo micro fake_worked",
+    "cedar micro fake_worked",
+    "delta micro fake_worked",
+    "ember micro fake_worked",
+    "frost micro fake_worked"
+   ]
+  },
+  {
+   "id": "fx.micro.fake_failed",
+   "situation": "micro.fake_failed",
+   "text": [
+    "alpha micro fake_failed",
+    "bravo micro fake_failed",
+    "cedar micro fake_failed",
+    "delta micro fake_failed",
+    "ember micro fake_failed",
+    "frost micro fake_failed"
+   ]
+  },
+  {
+   "id": "fx.bomb.plant_t",
+   "situation": "bomb.plant_t",
+   "text": [
+    "alpha bomb plant_t",
+    "bravo bomb plant_t",
+    "cedar bomb plant_t",
+    "delta bomb plant_t",
+    "ember bomb plant_t",
+    "frost bomb plant_t"
+   ]
+  },
+  {
+   "id": "fx.bomb.retake_ct",
+   "situation": "bomb.retake_ct",
+   "text": [
+    "alpha bomb retake_ct",
+    "bravo bomb retake_ct",
+    "cedar bomb retake_ct",
+    "delta bomb retake_ct",
+    "ember bomb retake_ct",
+    "frost bomb retake_ct"
+   ]
+  },
+  {
+   "id": "fx.bomb.postplant",
+   "situation": "bomb.postplant",
+   "text": [
+    "alpha bomb postplant",
+    "bravo bomb postplant",
+    "cedar bomb postplant",
+    "delta bomb postplant",
+    "ember bomb postplant",
+    "frost bomb postplant"
+   ]
+  },
+  {
+   "id": "fx.bomb.no_kit",
+   "situation": "bomb.no_kit",
+   "text": [
+    "alpha bomb no_kit",
+    "bravo bomb no_kit",
+    "cedar bomb no_kit",
+    "delta bomb no_kit",
+    "ember bomb no_kit",
+    "frost bomb no_kit"
+   ]
+  },
+  {
+   "id": "fx.bomb.no_time",
+   "situation": "bomb.no_time",
+   "text": [
+    "alpha bomb no_time",
+    "bravo bomb no_time",
+    "cedar bomb no_time",
+    "delta bomb no_time",
+    "ember bomb no_time",
+    "frost bomb no_time"
+   ]
+  },
+  {
+   "id": "fx.clutch.enter",
+   "situation": "clutch.enter",
+   "text": [
+    "alpha clutch enter",
+    "bravo clutch enter",
+    "cedar clutch enter",
+    "delta clutch enter",
+    "ember clutch enter",
+    "frost clutch enter"
+   ]
+  },
+  {
+   "id": "fx.clutch.solo_plan",
+   "situation": "clutch.solo_plan",
+   "text": [
+    "alpha clutch solo_plan",
+    "bravo clutch solo_plan",
+    "cedar clutch solo_plan",
+    "delta clutch solo_plan",
+    "ember clutch solo_plan",
+    "frost clutch solo_plan"
+   ]
+  },
+  {
+   "id": "fx.clutch.backseat",
+   "situation": "clutch.backseat",
+   "text": [
+    "alpha clutch backseat",
+    "bravo clutch backseat",
+    "cedar clutch backseat",
+    "delta clutch backseat",
+    "ember clutch backseat",
+    "frost clutch backseat"
+   ]
+  },
+  {
+   "id": "fx.clutch.won",
+   "situation": "clutch.won",
+   "text": [
+    "alpha clutch won",
+    "bravo clutch won",
+    "cedar clutch won",
+    "delta clutch won",
+    "ember clutch won",
+    "frost clutch won"
+   ]
+  },
+  {
+   "id": "fx.clutch.lost",
+   "situation": "clutch.lost",
+   "text": [
+    "alpha clutch lost",
+    "bravo clutch lost",
+    "cedar clutch lost",
+    "delta clutch lost",
+    "ember clutch lost",
+    "frost clutch lost"
+   ]
+  },
+  {
+   "id": "fx.clutch.lost_close",
+   "situation": "clutch.lost_close",
+   "text": [
+    "alpha clutch lost_close",
+    "bravo clutch lost_close",
+    "cedar clutch lost_close",
+    "delta clutch lost_close",
+    "ember clutch lost_close",
+    "frost clutch lost_close"
+   ]
+  },
+  {
+   "id": "fx.praise.headshot",
+   "situation": "praise.headshot",
+   "text": [
+    "alpha praise headshot",
+    "bravo praise headshot",
+    "cedar praise headshot",
+    "delta praise headshot",
+    "ember praise headshot",
+    "frost praise headshot"
+   ]
+  },
+  {
+   "id": "fx.praise.multi",
+   "situation": "praise.multi",
+   "text": [
+    "alpha praise multi",
+    "bravo praise multi",
+    "cedar praise multi",
+    "delta praise multi",
+    "ember praise multi",
+    "frost praise multi"
+   ]
+  },
+  {
+   "id": "fx.praise.ace",
+   "situation": "praise.ace",
+   "text": [
+    "alpha praise ace",
+    "bravo praise ace",
+    "cedar praise ace",
+    "delta praise ace",
+    "ember praise ace",
+    "frost praise ace"
+   ]
+  },
+  {
+   "id": "fx.praise.entry",
+   "situation": "praise.entry",
+   "text": [
+    "alpha praise entry",
+    "bravo praise entry",
+    "cedar praise entry",
+    "delta praise entry",
+    "ember praise entry",
+    "frost praise entry"
+   ]
+  },
+  {
+   "id": "fx.praise.trade",
+   "situation": "praise.trade",
+   "text": [
+    "alpha praise trade",
+    "bravo praise trade",
+    "cedar praise trade",
+    "delta praise trade",
+    "ember praise trade",
+    "frost praise trade"
+   ]
+  },
+  {
+   "id": "fx.praise.utility",
+   "situation": "praise.utility",
+   "text": [
+    "alpha praise utility",
+    "bravo praise utility",
+    "cedar praise utility",
+    "delta praise utility",
+    "ember praise utility",
+    "frost praise utility"
+   ]
+  },
+  {
+   "id": "fx.social.sorry",
+   "situation": "social.sorry",
+   "text": [
+    "alpha social sorry",
+    "bravo social sorry",
+    "cedar social sorry",
+    "delta social sorry",
+    "ember social sorry",
+    "frost social sorry"
+   ]
+  },
+  {
+   "id": "fx.social.greet",
+   "situation": "social.greet",
+   "text": [
+    "alpha social greet",
+    "bravo social greet",
+    "cedar social greet",
+    "delta social greet",
+    "ember social greet",
+    "frost social greet"
+   ]
+  },
+  {
+   "id": "fx.social.halftime",
+   "situation": "social.halftime",
+   "text": [
+    "alpha social halftime",
+    "bravo social halftime",
+    "cedar social halftime",
+    "delta social halftime",
+    "ember social halftime",
+    "frost social halftime"
+   ]
+  },
+  {
+   "id": "fx.social.timeout_joke",
+   "situation": "social.timeout_joke",
+   "text": [
+    "alpha social timeout_joke",
+    "bravo social timeout_joke",
+    "cedar social timeout_joke",
+    "delta social timeout_joke",
+    "ember social timeout_joke",
+    "frost social timeout_joke"
+   ]
+  },
+  {
+   "id": "fx.social.running_joke",
+   "situation": "social.running_joke",
+   "text": [
+    "alpha social running_joke",
+    "bravo social running_joke",
+    "cedar social running_joke",
+    "delta social running_joke",
+    "ember social running_joke",
+    "frost social running_joke"
+   ]
+  },
+  {
+   "id": "fx.social.support",
+   "situation": "social.support",
+   "text": [
+    "alpha social support",
+    "bravo social support",
+    "cedar social support",
+    "delta social support",
+    "ember social support",
+    "frost social support"
+   ]
+  },
+  {
+   "id": "fx.social.makeup",
+   "situation": "social.makeup",
+   "text": [
+    "alpha social makeup",
+    "bravo social makeup",
+    "cedar social makeup",
+    "delta social makeup",
+    "ember social makeup",
+    "frost social makeup"
+   ]
+  },
+  {
+   "id": "fx.round.won",
+   "situation": "round.won",
+   "text": [
+    "alpha round won",
+    "bravo round won",
+    "cedar round won",
+    "delta round won",
+    "ember round won",
+    "frost round won"
+   ]
+  },
+  {
+   "id": "fx.round.won_flawless",
+   "situation": "round.won_flawless",
+   "text": [
+    "alpha round won_flawless",
+    "bravo round won_flawless",
+    "cedar round won_flawless",
+    "delta round won_flawless",
+    "ember round won_flawless",
+    "frost round won_flawless"
+   ]
+  },
+  {
+   "id": "fx.round.won_eco",
+   "situation": "round.won_eco",
+   "text": [
+    "alpha round won_eco",
+    "bravo round won_eco",
+    "cedar round won_eco",
+    "delta round won_eco",
+    "ember round won_eco",
+    "frost round won_eco"
+   ]
+  },
+  {
+   "id": "fx.round.lost",
+   "situation": "round.lost",
+   "text": [
+    "alpha round lost",
+    "bravo round lost",
+    "cedar round lost",
+    "delta round lost",
+    "ember round lost",
+    "frost round lost"
+   ]
+  },
+  {
+   "id": "fx.round.lost_eco_to",
+   "situation": "round.lost_eco_to",
+   "text": [
+    "alpha round lost_eco_to",
+    "bravo round lost_eco_to",
+    "cedar round lost_eco_to",
+    "delta round lost_eco_to",
+    "ember round lost_eco_to",
+    "frost round lost_eco_to"
+   ]
+  },
+  {
+   "id": "fx.round.lost_close",
+   "situation": "round.lost_close",
+   "text": [
+    "alpha round lost_close",
+    "bravo round lost_close",
+    "cedar round lost_close",
+    "delta round lost_close",
+    "ember round lost_close",
+    "frost round lost_close"
+   ]
+  },
+  {
+   "id": "fx.round.comeback_hope",
+   "situation": "round.comeback_hope",
+   "text": [
+    "alpha round comeback_hope",
+    "bravo round comeback_hope",
+    "cedar round comeback_hope",
+    "delta round comeback_hope",
+    "ember round comeback_hope",
+    "frost round comeback_hope"
+   ]
+  },
+  {
+   "id": "fx.round.throwing",
+   "situation": "round.throwing",
+   "text": [
+    "alpha round throwing",
+    "bravo round throwing",
+    "cedar round throwing",
+    "delta round throwing",
+    "ember round throwing",
+    "frost round throwing"
+   ]
+  },
+  {
+   "id": "fx.tilt.bad_stats",
+   "situation": "tilt.bad_stats",
+   "text": [
+    "alpha tilt bad_stats",
+    "bravo tilt bad_stats",
+    "cedar tilt bad_stats",
+    "delta tilt bad_stats",
+    "ember tilt bad_stats",
+    "frost tilt bad_stats"
+   ]
+  },
+  {
+   "id": "fx.tilt.loss_streak",
+   "situation": "tilt.loss_streak",
+   "text": [
+    "alpha tilt loss_streak",
+    "bravo tilt loss_streak",
+    "cedar tilt loss_streak",
+    "delta tilt loss_streak",
+    "ember tilt loss_streak",
+    "frost tilt loss_streak"
+   ]
+  },
+  {
+   "id": "fx.tilt.whiff",
+   "situation": "tilt.whiff",
+   "text": [
+    "alpha tilt whiff",
+    "bravo tilt whiff",
+    "cedar tilt whiff",
+    "delta tilt whiff",
+    "ember tilt whiff",
+    "frost tilt whiff"
+   ]
+  },
+  {
+   "id": "fx.tilt.recovered",
+   "situation": "tilt.recovered",
+   "text": [
+    "alpha tilt recovered",
+    "bravo tilt recovered",
+    "cedar tilt recovered",
+    "delta tilt recovered",
+    "ember tilt recovered",
+    "frost tilt recovered"
+   ]
+  },
+  {
+   "id": "fx.tilt.give_up",
+   "situation": "tilt.give_up",
+   "text": [
+    "alpha tilt give_up",
+    "bravo tilt give_up",
+    "cedar tilt give_up",
+    "delta tilt give_up",
+    "ember tilt give_up",
+    "frost tilt give_up"
+   ]
+  },
+  {
+   "id": "fx.tilt.ego_brag",
+   "situation": "tilt.ego_brag",
+   "text": [
+    "alpha tilt ego_brag",
+    "bravo tilt ego_brag",
+    "cedar tilt ego_brag",
+    "delta tilt ego_brag",
+    "ember tilt ego_brag",
+    "frost tilt ego_brag"
+   ]
+  },
+  {
+   "id": "fx.strat.eco_broken",
+   "situation": "strat.eco_broken",
+   "text": [
+    "alpha strat eco_broken",
+    "bravo strat eco_broken",
+    "cedar strat eco_broken",
+    "delta strat eco_broken",
+    "ember strat eco_broken",
+    "frost strat eco_broken"
+   ]
+  },
+  {
+   "id": "fx.strat.solo_push",
+   "situation": "strat.solo_push",
+   "text": [
+    "alpha strat solo_push",
+    "bravo strat solo_push",
+    "cedar strat solo_push",
+    "delta strat solo_push",
+    "ember strat solo_push",
+    "frost strat solo_push"
+   ]
+  },
+  {
+   "id": "fx.strat.no_trade",
+   "situation": "strat.no_trade",
+   "text": [
+    "alpha strat no_trade",
+    "bravo strat no_trade",
+    "cedar strat no_trade",
+    "delta strat no_trade",
+    "ember strat no_trade",
+    "frost strat no_trade"
+   ]
+  },
+  {
+   "id": "fx.strat.bait",
+   "situation": "strat.bait",
+   "text": [
+    "alpha strat bait",
+    "bravo strat bait",
+    "cedar strat bait",
+    "delta strat bait",
+    "ember strat bait",
+    "frost strat bait"
+   ]
+  },
+  {
+   "id": "fx.strat.save_flame",
+   "situation": "strat.save_flame",
+   "text": [
+    "alpha strat save_flame",
+    "bravo strat save_flame",
+    "cedar strat save_flame",
+    "delta strat save_flame",
+    "ember strat save_flame",
+    "frost strat save_flame"
+   ]
+  },
+  {
+   "id": "fx.strat.lurk_late",
+   "situation": "strat.lurk_late",
+   "text": [
+    "alpha strat lurk_late",
+    "bravo strat lurk_late",
+    "cedar strat lurk_late",
+    "delta strat lurk_late",
+    "ember strat lurk_late",
+    "frost strat lurk_late"
+   ]
+  },
+  {
+   "id": "fx.strat.ignored_plan",
+   "situation": "strat.ignored_plan",
+   "text": [
+    "alpha strat ignored_plan",
+    "bravo strat ignored_plan",
+    "cedar strat ignored_plan",
+    "delta strat ignored_plan",
+    "ember strat ignored_plan",
+    "frost strat ignored_plan"
+   ]
+  },
+  {
+   "id": "fx.strat.told_you",
+   "situation": "strat.told_you",
+   "text": [
+    "alpha strat told_you",
+    "bravo strat told_you",
+    "cedar strat told_you",
+    "delta strat told_you",
+    "ember strat told_you",
+    "frost strat told_you"
+   ]
+  },
+  {
+   "id": "fx.strat.defend_self",
+   "situation": "strat.defend_self",
+   "text": [
+    "alpha strat defend_self",
+    "bravo strat defend_self",
+    "cedar strat defend_self",
+    "delta strat defend_self",
+    "ember strat defend_self",
+    "frost strat defend_self"
+   ]
+  },
+  {
+   "id": "fx.drama.team_damage",
+   "situation": "drama.team_damage",
+   "text": [
+    "alpha drama team_damage",
+    "bravo drama team_damage",
+    "cedar drama team_damage",
+    "delta drama team_damage",
+    "ember drama team_damage",
+    "frost drama team_damage"
+   ]
+  },
+  {
+   "id": "fx.drama.team_flash",
+   "situation": "drama.team_flash",
+   "text": [
+    "alpha drama team_flash",
+    "bravo drama team_flash",
+    "cedar drama team_flash",
+    "delta drama team_flash",
+    "ember drama team_flash",
+    "frost drama team_flash"
+   ]
+  },
+  {
+   "id": "fx.drama.team_kill",
+   "situation": "drama.team_kill",
+   "text": [
+    "alpha drama team_kill",
+    "bravo drama team_kill",
+    "cedar drama team_kill",
+    "delta drama team_kill",
+    "ember drama team_kill",
+    "frost drama team_kill"
+   ]
+  },
+  {
+   "id": "fx.all.greet",
+   "situation": "all.greet",
+   "text": [
+    "alpha all greet",
+    "bravo all greet",
+    "cedar all greet",
+    "delta all greet",
+    "ember all greet",
+    "frost all greet"
+   ]
+  },
+  {
+   "id": "fx.all.halftime",
+   "situation": "all.halftime",
+   "text": [
+    "alpha all halftime",
+    "bravo all halftime",
+    "cedar all halftime",
+    "delta all halftime",
+    "ember all halftime",
+    "frost all halftime"
+   ]
+  },
+  {
+   "id": "fx.all.gg_win",
+   "situation": "all.gg_win",
+   "text": [
+    "alpha all gg_win",
+    "bravo all gg_win",
+    "cedar all gg_win",
+    "delta all gg_win",
+    "ember all gg_win",
+    "frost all gg_win"
+   ]
+  },
+  {
+   "id": "fx.all.gg_loss",
+   "situation": "all.gg_loss",
+   "text": [
+    "alpha all gg_loss",
+    "bravo all gg_loss",
+    "cedar all gg_loss",
+    "delta all gg_loss",
+    "ember all gg_loss",
+    "frost all gg_loss"
+   ]
+  },
+  {
+   "id": "fx.all.ns",
+   "situation": "all.ns",
+   "text": [
+    "alpha all ns",
+    "bravo all ns",
+    "cedar all ns",
+    "delta all ns",
+    "ember all ns",
+    "frost all ns"
+   ]
+  },
+  {
+   "id": "fx.all.salty_death",
+   "situation": "all.salty_death",
+   "text": [
+    "alpha all salty_death",
+    "bravo all salty_death",
+    "cedar all salty_death",
+    "delta all salty_death",
+    "ember all salty_death",
+    "frost all salty_death"
+   ]
+  },
+  {
+   "id": "fx.all.knife_kill",
+   "situation": "all.knife_kill",
+   "text": [
+    "alpha all knife_kill",
+    "bravo all knife_kill",
+    "cedar all knife_kill",
+    "delta all knife_kill",
+    "ember all knife_kill",
+    "frost all knife_kill"
+   ]
+  },
+  {
+   "id": "fx.all.knifed",
+   "situation": "all.knifed",
+   "text": [
+    "alpha all knifed",
+    "bravo all knifed",
+    "cedar all knifed",
+    "delta all knifed",
+    "ember all knifed",
+    "frost all knifed"
+   ]
+  },
+  {
+   "id": "fx.all.pistol_vs_rifle",
+   "situation": "all.pistol_vs_rifle",
+   "text": [
+    "alpha all pistol_vs_rifle",
+    "bravo all pistol_vs_rifle",
+    "cedar all pistol_vs_rifle",
+    "delta all pistol_vs_rifle",
+    "ember all pistol_vs_rifle",
+    "frost all pistol_vs_rifle"
+   ]
+  },
+  {
+   "id": "fx.all.clutch_brag",
+   "situation": "all.clutch_brag",
+   "text": [
+    "alpha all clutch_brag",
+    "bravo all clutch_brag",
+    "cedar all clutch_brag",
+    "delta all clutch_brag",
+    "ember all clutch_brag",
+    "frost all clutch_brag"
+   ]
+  },
+  {
+   "id": "fx.all.streak_brag",
+   "situation": "all.streak_brag",
+   "text": [
+    "alpha all streak_brag",
+    "bravo all streak_brag",
+    "cedar all streak_brag",
+    "delta all streak_brag",
+    "ember all streak_brag",
+    "frost all streak_brag"
+   ]
+  },
+  {
+   "id": "fx.all.ace_brag",
+   "situation": "all.ace_brag",
+   "text": [
+    "alpha all ace_brag",
+    "bravo all ace_brag",
+    "cedar all ace_brag",
+    "delta all ace_brag",
+    "ember all ace_brag",
+    "frost all ace_brag"
+   ]
+  },
+  {
+   "id": "fx.all.comeback",
+   "situation": "all.comeback",
+   "text": [
+    "alpha all comeback",
+    "bravo all comeback",
+    "cedar all comeback",
+    "delta all comeback",
+    "ember all comeback",
+    "frost all comeback"
+   ]
+  },
+  {
+   "id": "fx.all.losing_cope",
+   "situation": "all.losing_cope",
+   "text": [
+    "alpha all losing_cope",
+    "bravo all losing_cope",
+    "cedar all losing_cope",
+    "delta all losing_cope",
+    "ember all losing_cope",
+    "frost all losing_cope"
+   ]
+  },
+  {
+   "id": "fx.all.reply_brag",
+   "situation": "all.reply_brag",
+   "text": [
+    "alpha all reply_brag",
+    "bravo all reply_brag",
+    "cedar all reply_brag",
+    "delta all reply_brag",
+    "ember all reply_brag",
+    "frost all reply_brag"
+   ]
+  },
+  {
+   "id": "fx.all.match_point",
+   "situation": "all.match_point",
+   "text": [
+    "alpha all match_point",
+    "bravo all match_point",
+    "cedar all match_point",
+    "delta all match_point",
+    "ember all match_point",
+    "frost all match_point"
+   ]
+  },
+  {
+   "id": "fx.all.rivalry",
+   "situation": "all.rivalry",
+   "text": [
+    "alpha all rivalry",
+    "bravo all rivalry",
+    "cedar all rivalry",
+    "delta all rivalry",
+    "ember all rivalry",
+    "frost all rivalry"
+   ]
+  },
+  {
+   "id": "fx.all.fake_bait",
+   "situation": "all.fake_bait",
+   "text": [
+    "alpha all fake_bait",
+    "bravo all fake_bait",
+    "cedar all fake_bait",
+    "delta all fake_bait",
+    "ember all fake_bait",
+    "frost all fake_bait"
+   ]
+  }
+ ],
+ "exchanges": [
+  {
+   "id": "fx.talk.strat.eco_broken",
+   "situation": "strat.eco_broken",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening eco_broken"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to eco_broken"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on eco_broken"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.solo_push",
+   "situation": "strat.solo_push",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening solo_push"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to solo_push"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on solo_push"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.no_trade",
+   "situation": "strat.no_trade",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening no_trade"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to no_trade"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on no_trade"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.bait",
+   "situation": "strat.bait",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening bait"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to bait"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on bait"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.save_flame",
+   "situation": "strat.save_flame",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening save_flame"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to save_flame"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on save_flame"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.lurk_late",
+   "situation": "strat.lurk_late",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening lurk_late"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to lurk_late"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on lurk_late"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.ignored_plan",
+   "situation": "strat.ignored_plan",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening ignored_plan"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to ignored_plan"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on ignored_plan"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.strat.told_you",
+   "situation": "strat.told_you",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening told_you"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to told_you"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on told_you"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.drama.team_damage",
+   "situation": "drama.team_damage",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening team_damage"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to team_damage"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on team_damage"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.drama.team_flash",
+   "situation": "drama.team_flash",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening team_flash"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to team_flash"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on team_flash"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fx.talk.drama.team_kill",
+   "situation": "drama.team_kill",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": [
+      "{b} opening team_kill"
+     ]
+    },
+    {
+     "speaker": "b",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "answer to team_kill"
+     ]
+    },
+    {
+     "speaker": "c",
+     "delay": [
+      1.2,
+      2.0
+     ],
+     "text": [
+      "third voice on team_kill"
+     ]
+    }
+   ]
+  }
+ ]
+}

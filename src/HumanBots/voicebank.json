@@ -1,0 +1,25 @@
+{
+  // Voices of the recorded lines (folder voicebank). A personality takes the first one that no teammate has.
+  "personalities": {
+    "igl_captain": [{"voice": "orus"}, {"voice": "achird"}],
+    "entry_aggro": [{"voice": "algieba"}, {"voice": "iapetus"}],
+    "entry_neutral": [{"voice": "iapetus"}, {"voice": "achird"}],
+    "entry_defensive": [{"voice": "callirrhoe"}, {"voice": "schedar"}],
+    "awper_aggro": [{"voice": "zubenelgenubi"}, {"voice": "callirrhoe"}],
+    "awper_neutral": [{"voice": "schedar"}, {"voice": "umbriel"}],
+    "awper_defensive": [{"voice": "umbriel"}, {"voice": "orus"}],
+    "rifler_aggro": [{"voice": "iapetus"}, {"voice": "algieba"}],
+    "rifler_neutral": [{"voice": "achird"}, {"voice": "zubenelgenubi"}],
+    "rifler_defensive": [{"voice": "schedar"}, {"voice": "callirrhoe"}],
+    "lurker_aggro": [{"voice": "zubenelgenubi"}, {"voice": "algieba"}],
+    "lurker_neutral": [{"voice": "umbriel"}, {"voice": "zubenelgenubi"}],
+    "lurker_defensive": [{"voice": "umbriel"}, {"voice": "schedar"}],
+    "support_aggro": [{"voice": "callirrhoe"}, {"voice": "iapetus"}],
+    "support_neutral": [{"voice": "achird"}, {"voice": "callirrhoe"}],
+    "support_defensive": [{"voice": "orus"}, {"voice": "umbriel"}],
+    "solo_hero": [{"voice": "algieba"}, {"voice": "zubenelgenubi"}],
+    "kd_baiter": [{"voice": "zubenelgenubi"}, {"voice": "umbriel"}],
+    "tilt_forcer": [{"voice": "algieba"}, {"voice": "iapetus"}]
+  },
+  "pool": [{"voice": "achird"}, {"voice": "orus"}, {"voice": "callirrhoe"}, {"voice": "iapetus"}, {"voice": "algieba"}, {"voice": "schedar"}, {"voice": "zubenelgenubi"}, {"voice": "umbriel"}]
+}

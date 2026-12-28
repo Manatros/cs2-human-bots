@@ -1,0 +1,98 @@
+{
+ "pack": "mixed",
+ "lang": "en",
+ "lines": [
+  {
+   "id": "good",
+   "situation": "round.won",
+   "text": [
+    "still works"
+   ]
+  },
+  {
+   "id": "bad.situation",
+   "situation": "round.unknown",
+   "text": [
+    "x"
+   ]
+  },
+  {
+   "id": "bad.token",
+   "situation": "round.won",
+   "text": [
+    "x {nope}"
+   ]
+  },
+  {
+   "id": "bad.open",
+   "situation": "round.won",
+   "text": [
+    "x {place"
+   ]
+  },
+  {
+   "id": "bad.when",
+   "situation": "round.won",
+   "when": [
+    "is_raining"
+   ],
+   "text": [
+    "x"
+   ]
+  },
+  {
+   "id": "bad.type",
+   "situation": "round.won",
+   "text": 5
+  },
+  {
+   "id": "bad.empty",
+   "situation": "round.won",
+   "text": []
+  },
+  {
+   "situation": "round.won"
+  },
+  "just a string"
+ ],
+ "exchanges": [
+  {
+   "id": "bad.turns",
+   "situation": "round.won",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": "x"
+    }
+   ]
+  },
+  {
+   "id": "bad.first",
+   "situation": "round.won",
+   "turns": [
+    {
+     "speaker": "b",
+     "text": "x"
+    },
+    {
+     "speaker": "a",
+     "text": "y"
+    }
+   ]
+  },
+  {
+   "id": "bad.enemy",
+   "situation": "round.won",
+   "turns": [
+    {
+     "speaker": "a",
+     "text": "x"
+    },
+    {
+     "speaker": "e",
+     "text": "y"
+    }
+   ]
+  }
+ ]
+}

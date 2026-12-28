@@ -25,6 +25,9 @@ internal sealed class ResourceArbiter
     public int Denials { get; private set; }
     public int Expirations { get; private set; }
 
+    public bool HasOwner(int slot, BotResource resource, string owner, float now) =>
+        _leases.TryGetValue((slot, resource), out var lease) && lease.Owner == owner && now < lease.ExpiresAt;
+
     public bool CanAcquire(int slot, BotResource resource, ArbPriority priority, float now)
     {
         if (!_leases.TryGetValue((slot, resource), out var held) || now >= held.ExpiresAt || priority >= held.Priority) return true;
@@ -204,6 +207,7 @@ public sealed partial class HumanBotsPlugin
     private const string OwnReload = "reload_cancel";
     private const string OwnTrigger = "trigger_discipline";
     private const string OwnBurst = "burst_pause";
+    private const string OwnBrake = "counter_strafe";
     private const string OwnObjective = "objective";
     private const string OwnView = "view";
     private const float LeaseSlack = 0.6f; // the override's own timer normally ends it first
@@ -216,8 +220,8 @@ public sealed partial class HumanBotsPlugin
 
     private void RegisterArbiter()
     {
-        RegisterEventHandler<EventBombAbortplant>((e, _) => { ReleaseObjective(e.Userid); return HookResult.Continue; });
-        RegisterEventHandler<EventBombAbortdefuse>((e, _) => { ReleaseObjective(e.Userid); return HookResult.Continue; });
+        On<EventBombAbortplant>((e, _) => { ReleaseObjective(e.Userid); return HookResult.Continue; });
+        On<EventBombAbortdefuse>((e, _) => { AbortDefuse(e.Userid); return HookResult.Continue; });
     }
 
     private void BindOptionalApi()

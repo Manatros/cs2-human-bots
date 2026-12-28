@@ -5,8 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Concentus;
-using Concentus.Enums;
 
 namespace HumanBots;
 
@@ -14,9 +12,10 @@ namespace HumanBots;
 
 public sealed record VoiceCast(string Voice, double Pitch, double Gain = 1.0, double Mic = 0.35);
 
-public sealed record SpeechJob(int Slot, bool IsCt, string Text, VoiceCast Cast, int Priority, long Deadline, bool Dead);
+public sealed record SpeechJob(int Slot, bool IsCt, string Text, VoiceCast Cast, int Priority, long Deadline, bool Dead, VoiceTone Tone = VoiceTone.Calm, VoiceClip? Clip = null);
 
-public sealed record Utterance(SpeechJob Job, byte[][] Packets, long MadeInMs, bool Cached);
+// LengthMs = spoken time. Messages are ready to send, the game thread does no audio work.
+public sealed record Utterance(SpeechJob Job, VoiceMessage[] Messages, int LengthMs, long MadeInMs, bool Cached);
 
 // voices.json: which voices a personality may have, best first.
 public sealed class VoiceBook
@@ -120,88 +119,6 @@ public static class Spoken
     }
 }
 
-// Turns the raw voice into somebody on a headset.
-public static class VoiceFx
-{
-    public const int Rate = 48000, Frame = 480;
-
-    public static float[] ReadWav(byte[] wav, out int rate)
-    {
-        rate = 24000;
-        int data = wav.AsSpan().IndexOf("data"u8);
-        int fmt = wav.AsSpan().IndexOf("fmt "u8);
-        if (data < 0 || fmt < 0 || fmt + 24 > wav.Length) throw new FormatException("no wav data");
-        rate = BitConverter.ToInt32(wav, fmt + 12);
-        if (BitConverter.ToInt16(wav, fmt + 22) != 16) throw new FormatException("wav is not 16 bit");
-        int from = data + 8, n = Math.Max(0, (wav.Length - from) / 2); // a streamed header does not know the length
-        var pcm = new float[n];
-        for (int i = 0; i < n; i++) pcm[i] = BitConverter.ToInt16(wav, from + i * 2) / 32768f;
-        return pcm;
-    }
-
-    public static float[] Shape(float[] pcm, int rate, VoiceCast cast)
-    {
-        // Cut silence: a call has to start at once.
-        int a = 0, b = pcm.Length;
-        while (a < b && Math.Abs(pcm[a]) < 0.012f) a++;
-        while (b > a && Math.Abs(pcm[b - 1]) < 0.008f) b--;
-        a = Math.Max(0, a - rate / 50);
-        b = Math.Min(pcm.Length, b + rate / 12);
-        if (b - a < rate / 20) return [];
-
-        // Resampling moves pitch and tempo together, like a slightly different throat.
-        double step = rate / (double)Rate * Math.Clamp(cast.Pitch, 0.85, 1.18);
-        int n = (int)((b - a - 1) / step);
-        var y = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            double x = a + i * step;
-            int k = (int)x;
-            float f = (float)(x - k);
-            y[i] = pcm[k] * (1 - f) + pcm[Math.Min(k + 1, pcm.Length - 1)] * f;
-        }
-
-        // Headset microphone: no deep bass, soft top end, a little compression.
-        float mic = (float)Math.Clamp(cast.Mic, 0, 1);
-        float hp = MathF.Exp(-2 * MathF.PI * (90 + 160 * mic) / Rate), lp = 1 - MathF.Exp(-2 * MathF.PI * (9500 - 4200 * mic) / Rate);
-        float lastX = 0, high = 0, low1 = 0, low2 = 0;
-        double sum = 0;
-        int loud = 0;
-        for (int i = 0; i < n; i++)
-        {
-            high = hp * (high + y[i] - lastX);
-            lastX = y[i];
-            low1 += lp * (high - low1);
-            low2 += lp * (low1 - low2);
-            y[i] = low2;
-            if (Math.Abs(low2) > 0.01f) { sum += low2 * low2; loud++; }
-        }
-        float rms = loud > 0 ? (float)Math.Sqrt(sum / loud) : 1f;
-        float gain = (float)(0.16 * cast.Gain) / Math.Max(rms, 0.004f), drive = 1f + mic;
-        for (int i = 0; i < n; i++) y[i] = MathF.Tanh(y[i] * gain * drive) / drive * 1.15f;
-        return y;
-    }
-
-    public static byte[][] Encode(float[] pcm)
-    {
-        using var enc = OpusCodecFactory.CreateEncoder(Rate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
-        enc.Bitrate = 32000;
-        enc.Complexity = 5;
-        enc.SignalType = OpusSignal.OPUS_SIGNAL_VOICE;
-        var packets = new byte[(pcm.Length + Frame - 1) / Frame][];
-        var frame = new float[Frame];
-        var buffer = new byte[1275];
-        for (int i = 0; i < packets.Length; i++)
-        {
-            Array.Clear(frame);
-            Array.Copy(pcm, i * Frame, frame, 0, Math.Min(Frame, pcm.Length - i * Frame));
-            for (int k = 0; k < Frame; k++) frame[k] = Math.Clamp(frame[k], -1f, 1f);
-            packets[i] = buffer.AsSpan(0, enc.Encode(frame, Frame, buffer, buffer.Length)).ToArray();
-        }
-        return packets;
-    }
-}
-
 public sealed class SpeechService : IDisposable
 {
     private readonly HttpClient _http;
@@ -211,26 +128,38 @@ public sealed class SpeechService : IDisposable
     private readonly SemaphoreSlim _wake = new(0);
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentQueue<Utterance> _ready = new();
-    private readonly Task _worker;
-    private volatile bool _online;
+    private readonly Thread _worker;
+    private readonly Random _dice = new();
+    private readonly Dictionary<string, int> _lastTake = new();
+    private readonly bool _useServer;
+    private volatile bool _online, _busy;
     private int _failures;
     private int _epoch; // guarded by _jobs
 
+    private const int Takes = 3; // recordings per line, so a repeated call does not sound like a copy
+
     public bool Online => _online;
+    private int _wasBusy;
+    // Speech is being made, or was since the last question.
+    public bool TakeBusy() => Interlocked.Exchange(ref _wasBusy, 0) != 0 || _busy;
     public int Made { get; private set; }
     public int FromCache { get; private set; }
+    public int FromBank { get; private set; }
     public int Dropped { get; private set; }
     public double TotalMs { get; private set; }
     public static long NowMs => Environment.TickCount64;
 
-    // Only ever talks to this computer.
+    // Only ever talks to this computer. Port 0 = recordings only, no speech server.
     public SpeechService(int port, string cacheDir, Action<string> log)
     {
         _http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
-            { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(20) };
+            { BaseAddress = new Uri($"http://127.0.0.1:{(port > 0 ? port : 1)}"), Timeout = TimeSpan.FromSeconds(20) };
         _cacheDir = cacheDir;
+        _useServer = port > 0;
         _log = log;
-        _worker = Task.Run(Work);
+        // An own thread below the game. On the thread pool it would compete with the game at normal priority.
+        _worker = new Thread(Work) { IsBackground = true, Name = "HumanBots voices", Priority = ThreadPriority.BelowNormal };
+        _worker.Start();
     }
 
     public void Say(SpeechJob job)
@@ -252,7 +181,7 @@ public sealed class SpeechService : IDisposable
 
     public bool TryTake(out Utterance utterance) => _ready.TryDequeue(out utterance!);
 
-    private async Task Work()
+    private void Work()
     {
         var token = _stop.Token;
         long nextCheck = 0;
@@ -260,11 +189,11 @@ public sealed class SpeechService : IDisposable
         {
             try
             {
-                await _wake.WaitAsync(TimeSpan.FromSeconds(5), token);
-                if (!_online && NowMs >= nextCheck)
+                _wake.Wait(TimeSpan.FromSeconds(5), token);
+                if (_useServer && !_online && NowMs >= nextCheck)
                 {
                     nextCheck = NowMs + 5000;
-                    await CheckAsync(token);
+                    Check(token);
                 }
                 SpeechJob? job;
                 int epoch;
@@ -275,71 +204,117 @@ public sealed class SpeechService : IDisposable
                     job = _jobs.OrderBy(j => j.Priority).ThenBy(j => j.Deadline).FirstOrDefault();
                     if (job != null) _jobs.Remove(job);
                 }
-                if (job == null || (!_online && !File.Exists(CacheFile(job)))) continue;
-                var made = await MakeAsync(job, token);
+                if (job == null) continue;
+                var made = Make(job, token);
+                if (made == null) continue;
                 lock (_jobs)
-                    if (made.Packets.Length > 0 && epoch == _epoch) _ready.Enqueue(made);
+                    if (made.Messages.Length > 0 && epoch == _epoch) _ready.Enqueue(made);
                 _failures = 0;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex)
             {
+                if (token.IsCancellationRequested) return; // the plugin is being unloaded
                 if (++_failures >= 3 || ex is HttpRequestException) { if (_online) _log($"WARNING voice server lost: {ex.Message}"); _online = false; }
             }
         }
     }
 
-    private async Task CheckAsync(CancellationToken token)
+    private void Check(CancellationToken token)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(1500);
         try
         {
-            using var r = await _http.GetAsync("/health", HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+            using var r = _http.Send(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (!r.IsSuccessStatusCode) { _online = false; return; }
             if (!_online) _log("AI voices: speech server connected");
             _online = true;
         }
         catch (Exception) when (!token.IsCancellationRequested) { _online = false; }
     }
 
-    private string CacheFile(SpeechJob job)
+    private string CacheFile(SpeechJob job, int take)
     {
-        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"2|{job.Cast.Voice}|{job.Cast.Pitch:0.000}|{job.Cast.Gain:0.00}|{job.Cast.Mic:0.00}|{job.Text}");
+        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"3|{job.Cast.Voice}|{job.Cast.Pitch:0.000}|{job.Cast.Gain:0.00}|{job.Cast.Mic:0.00}|{job.Tone}|{take}|{job.Text}");
         return Path.Combine(_cacheDir, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)), 0, 12) + ".opus");
     }
 
-    public async Task<Utterance> MakeAsync(SpeechJob job, CancellationToken token)
+    // A known line costs no computing time. Now and then a new take is recorded until there are three.
+    private (string File, bool Known) PickTake(SpeechJob job)
+    {
+        var known = Enumerable.Range(0, Takes).Where(t => File.Exists(CacheFile(job, t))).ToList();
+        string line = $"{job.Cast.Voice}|{job.Tone}|{job.Text}";
+        int last = _lastTake.GetValueOrDefault(line, -1), take;
+        bool record = _online && known.Count < Takes && (known.Count == 0 || (known.Count == 1 && known[0] == last) || _dice.NextDouble() < 0.25);
+        if (record) take = Enumerable.Range(0, Takes).First(t => !known.Contains(t));
+        else if (known.Count == 0) return ("", false); // no server, nothing recorded
+        else
+        {
+            var fresh = known.Where(t => t != last).DefaultIfEmpty(known[0]).ToList();
+            take = fresh[_dice.Next(fresh.Count)];
+        }
+        if (_lastTake.Count > 2000) _lastTake.Clear();
+        _lastTake[line] = take;
+        return (CacheFile(job, take), !record);
+    }
+
+    private Utterance? Make(SpeechJob job, CancellationToken token)
     {
         var watch = Stopwatch.StartNew();
-        string file = CacheFile(job);
-        if (File.Exists(file))
+        if (job.Clip != null)
+        {
+            var recorded = Unpack(VoiceBank.Read(job.Clip));
+            FromBank++;
+            return new Utterance(job, VoiceFx.Bundle(recorded), recorded.Length * 10, watch.ElapsedMilliseconds, true);
+        }
+        if (!_useServer) return null;
+        var (file, known) = PickTake(job);
+        if (file.Length == 0) return null;
+        if (known)
         {
             try
             {
-                var known = Unpack(await File.ReadAllBytesAsync(file, token));
+                var saved = Unpack(File.ReadAllBytes(file));
                 FromCache++;
-                return new Utterance(job, known, watch.ElapsedMilliseconds, true);
+                if (File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-1)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow); // lines in use are kept longest
+                return new Utterance(job, VoiceFx.Bundle(saved), saved.Length * 10, watch.ElapsedMilliseconds, true);
             }
-            catch (Exception ex) when (ex is IOException or FormatException) { }
+            catch (Exception ex) when (ex is IOException or FormatException) { if (!_online) return null; }
         }
-        using var form = new MultipartFormDataContent { { new StringContent(job.Text), "text" }, { new StringContent(job.Cast.Voice), "voice_url" } };
-        using var response = await _http.PostAsync("/tts", form, token);
-        response.EnsureSuccessStatusCode();
-        var pcm = VoiceFx.ReadWav(await response.Content.ReadAsByteArrayAsync(token), out int rate);
-        var packets = VoiceFx.Encode(VoiceFx.Shape(pcm, rate, job.Cast));
-        Made++;
-        TotalMs += watch.ElapsedMilliseconds;
+        _busy = true;
+        Volatile.Write(ref _wasBusy, 1);
         try
         {
-            Directory.CreateDirectory(_cacheDir);
-            await File.WriteAllBytesAsync(file, Pack(packets), token);
-            if (Made % 200 == 0) Prune();
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/tts")
+            {
+                Content = new FormUrlEncodedContent([new("text", VoiceStyle.Punctuate(job.Text, job.Tone)), new("voice_url", job.Cast.Voice)])
+            };
+            using var response = _http.Send(request, HttpCompletionOption.ResponseContentRead, token);
+            response.EnsureSuccessStatusCode();
+            using var body = new MemoryStream();
+            response.Content.ReadAsStream(token).CopyTo(body);
+            var pcm = VoiceFx.ReadWav(body.ToArray(), out int rate);
+            var packets = VoiceFx.Encode(VoiceFx.Shape(pcm, rate, job.Cast, VoiceStyle.Of(job.Tone)));
+            Made++;
+            TotalMs += watch.ElapsedMilliseconds;
+            if (packets.Length > 0)
+            {
+                try
+                {
+                    Directory.CreateDirectory(_cacheDir);
+                    File.WriteAllBytes(file, Pack(packets));
+                    if (Made % 200 == 0) Prune();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            return new Utterance(job, VoiceFx.Bundle(packets), packets.Length * 10, watch.ElapsedMilliseconds, false);
         }
-        catch (IOException) { }
-        return new Utterance(job, packets, watch.ElapsedMilliseconds, false);
+        finally { _busy = false; }
     }
 
-    // At most about 40 MB of old lines.
+    // At most about 80 MB of old lines.
     private void Prune()
     {
         foreach (var f in new DirectoryInfo(_cacheDir).GetFiles("*.opus").OrderByDescending(f => f.LastWriteTimeUtc).Skip(4000))
@@ -370,7 +345,7 @@ public sealed class SpeechService : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        try { _worker.Wait(2000); } catch (AggregateException) { }
+        _worker.Join(2000);
         _http.Dispose();
     }
 }

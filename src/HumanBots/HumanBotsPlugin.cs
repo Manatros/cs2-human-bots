@@ -88,6 +88,8 @@ public sealed class PersonalitySpec
     // Multipliers for psychological/micro plays (fake plant/defuse/reload, trigger discipline), clutch focus and callout frequency.
     [JsonPropertyName("fakePlayScale")] public double FakePlayScale { get; set; } = 1.0;
     [JsonPropertyName("clutchScale")] public double ClutchScale { get; set; } = 1.0;
+    // Strong (+) and weak (-) sides on top of the role, e.g. {"gameSense": 0.5}. 1 = the full strength of his rank. The budget stays the same.
+    [JsonPropertyName("skillBias")] public Dictionary<string, float> SkillBias { get; set; } = new();
     [JsonPropertyName("commChattiness")] public double CommChattiness { get; set; } = 1.0;
     [JsonPropertyName("ctWeaponPref")] public string[] CtWeaponPref { get; set; } = [];
     [JsonPropertyName("tWeaponPref")] public string[] TWeaponPref { get; set; } = [];
@@ -123,6 +125,7 @@ public sealed class BotIdentity
     public string? RankOverride { get; set; }
     // Match-to-match form factor (-0.07 = cold match, +0.07 = hot match)
     public float FormDelta { get; set; }
+    public string HomeZone { get; set; } = ""; // the area he holds as CT, for the whole match
     public string PlayerName { get; set; } = "";
     public int? UserId { get; set; }
     // Side this bot's stack started on; puts replacements into the right stack after halftime.
@@ -130,6 +133,10 @@ public sealed class BotIdentity
     // Set through humanbots_slot; not overwritten by a new team stack.
     public bool Pinned { get; set; }
     public int LossStreak { get; set; }
+    // Strong and weak sides, rolled once per match, and what he learned about these opponents.
+    public SkillSet? Skills { get; set; }
+    public int Seed { get; set; }
+    public MatchReads Reads { get; set; } = new();
 }
 
 public sealed class TacticArm
@@ -154,18 +161,27 @@ internal sealed class BotRoundState
     public required RankSpec Rank { get; init; }
     public required PersonalitySpec Pers { get; init; }
     public RankTier Tier => HumanBotsPlugin.TierOf(Rank.Elo);
+    public required SkillSet Skills { get; init; }
+    // The tier he plays like in one area.
+    public RankTier TierIn(Skill s) => HumanBotsPlugin.TierOf(Skills.EloOf(s));
     public double FunSmokePush { get; set; }
 
     // Profile layers (0..100 scale), combined in RefreshProfile
     public float RawAgg { get; init; } // rank + personality + tilt, before the macro tactic
     public float RawTw { get; init; }
     public double TiltSmokePush { get; init; }
-    public float BaseFocus { get; init; } // AimFocusInitial of the round-start profile
+    public float BaseFocus { get; set; } // AimFocusInitial of the round-start profile
+    public float BaseReact { get; set; }
+    public float BaseAttackDelay { get; set; }
+    public bool BrainChanged { get; set; } // reaction or focus currently differ from the round profile
     public float BaseAgg { get; set; }
     public float BaseTw { get; set; }
     public float OrderAgg { get; set; } // human or IGL order
     public float OrderTw { get; set; }
     public float OrderUntil { get; set; }
+    public float TemperAgg { get; set; }
+    public float TemperTw { get; set; }
+    public double TemperSmokePush { get; set; }
     public float TimingAgg { get; set; }
     public float TimingTw { get; set; }
     public float PlantAgg { get; set; }
@@ -177,6 +193,7 @@ internal sealed class BotRoundState
     public float RotateUntil { get; set; }
     public float RepositionUntil { get; set; }
     public float AlertUntil { get; set; }
+    public float NoiseAt { get; set; } = -99f; // heard shots without knowing where
     public bool FocusChanged { get; set; } // AimFocusInitial currently differs from BaseFocus
     public bool Stubborn { get; set; }
     public bool IsDecoy { get; set; }
@@ -184,6 +201,7 @@ internal sealed class BotRoundState
 
     public bool KnifeLocked { get; set; }
     public float KnifeUntil { get; set; }
+    public long KnifeRunId { get; set; } // keeps the walk key up while the knife is out
     public bool ReloadCancelLocked { get; set; }
     public long WeaponLockToken { get; set; } // 0 = shared lock (BotController 0.9.2)
 
@@ -197,6 +215,7 @@ internal sealed class BotRoundState
     public HoldKind Hold { get; set; }
     public long MoveId { get; set; } = -1;
     public long WalkId { get; set; } = -1;
+    public long QuietWalkId { get; set; } = -1; // silent steps near an enemy, ends with the first contact
     public long SuppressAttackId { get; set; }
     public float HoldUntil { get; set; }
     public float HoldEnemyDist { get; set; }
@@ -231,6 +250,9 @@ internal sealed class BotRoundState
     public float StrafeDir { get; set; } = 1f; // +1 = left, -1 = right
     public float NextStrafeAt { get; set; }
     public float NextJiggleAt { get; set; }
+    public long BrakeHandle { get; set; }
+    public float BrakeUntil { get; set; }
+    public float NextCompulsiveReloadAt { get; set; }
     public long CrouchId { get; set; }
     public float CrouchUntil { get; set; }
     public float NextCrouchAt { get; set; }
@@ -239,7 +261,10 @@ internal sealed class BotRoundState
 
 internal readonly record struct ActiveSmoke(int Id, Vector3 Pos, float ExpiresAt);
 internal readonly record struct Unit(CCSPlayerController Ctrl, int Slot, bool IsCt, Vector3 Pos);
-internal readonly record struct Loadout(string? Primary, int PrimaryDef, int SecondaryDef, int Armor, bool Helmet, bool Defuser);
+internal readonly record struct Loadout(string? Primary, int PrimaryDef, int SecondaryDef, int Armor, bool Helmet, bool Defuser)
+{
+    public IReadOnlyList<string> Nades { get; init; } = []; // types he still carries
+}
 // Key is null when the side has no bots, so nothing is learned from human-only teams.
 internal readonly record struct TeamInfo(RankSpec Avg, bool Mixed, string? Key);
 internal readonly record struct TacticRoles(HashSet<int> Decoys, int Lurker, HashSet<int> Aggressors);
@@ -253,6 +278,7 @@ internal sealed class TeamBuy
     public BuyOverride Override { get; init; }
     public int? HeroSlot { get; set; }
     public bool AwpTaken { get; set; }
+    public int AwpSlot { get; init; } = -1; // who takes the AWP: the AWPer of the team, or the one with the best crosshair
     public int Kits { get; set; }
     public HashSet<int> GotDrop { get; } = new();
     public List<int> EcoBreakers { get; } = new();
@@ -261,7 +287,7 @@ internal sealed class TeamBuy
 public sealed partial class HumanBotsPlugin : BasePlugin
 {
     public override string ModuleName => "HumanBots";
-    public override string ModuleVersion => "1.6.0";
+    public override string ModuleVersion => "1.7.0";
     public override string ModuleAuthor => "Manatros";
     public override string ModuleDescription => "Human-calibrated ranked CS2 bots (Premier 5k-25k, Comp S2-GE, Pro) with 19 extensible JSON personalities, macro/micro/clutch strats, realistic team callouts and per-round bandit learning.";
 
@@ -376,6 +402,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private const ulong InUse = (ulong)PlayerButtons.Use;
     private const ulong InSpeed = (ulong)PlayerButtons.Speed;
     private const ulong InDuck = (ulong)PlayerButtons.Duck;
+    private const ulong InReload = (ulong)PlayerButtons.Reload;
 
     private static readonly string[] CoreRoles = ["entry", "awper", "rifler", "lurker", "support"];
     private static readonly string[] TTactics =
@@ -400,22 +427,22 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
     private static readonly Dictionary<string, RankSpec> Ranks = new(StringComparer.OrdinalIgnoreCase)
     {
-        // Premier 5k steps — aim mix tuned from cal6 measurements towards real human CS2 demos [P]
-        ["p5k"]  = new("p5k",  "Premier 5k",  5000,  38f, 0.36f, 0.28f, 13.5f, 0.55f, 0.52f, 0.22f,  95f, 22f,  135f, 24f, 47f, 45f, 0.95, 0.05, 0.40, 0.20, 0.78, 0.22, 0.00, 0.25, 2.2),
-        ["p10k"] = new("p10k", "Premier 10k",10000,  56f, 0.25f, 0.18f,  9.5f, 0.42f, 0.36f, 0.16f, 210f, 28f,  320f, 30f, 51f, 62f, 0.62, 0.38, 0.60, 0.45, 0.48, 0.47, 0.05, 0.40, 1.7),
-        ["p15k"] = new("p15k", "Premier 15k",15000,  74f, 0.15f, 0.10f,  6.5f, 0.30f, 0.22f, 0.10f, 520f, 34f,  780f, 34f, 54f, 76f, 0.36, 0.64, 0.78, 0.65, 0.20, 0.55, 0.25, 0.55, 1.3),
-        ["p20k"] = new("p20k", "Premier 20k",20000,  88f, 0.08f, 0.04f,  3.8f, 0.18f, 0.11f, 0.05f,1300f, 40f, 1700f, 38f, 58f, 88f, 0.22, 0.78, 0.90, 0.85, 0.05, 0.35, 0.60, 0.70, 1.0),
-        ["p25k"] = new("p25k", "Premier 25k+",25000, 96f, 0.04f, 0.02f,  2.2f, 0.10f, 0.05f, 0.03f,2200f, 44f, 2500f, 40f, 61f, 95f, 0.15, 0.85, 0.95, 0.95, 0.00, 0.15, 0.70, 0.75, 0.8),
+        // Premier 5k steps — critically damped look springs (zeta >= 1.0) prevent CS2 orbital 360 spin loops
+        ["p5k"]  = new("p5k",  "Premier 5k",  5000,  38f, 0.36f, 0.28f, 13.5f, 0.55f, 0.52f, 0.22f,  95f, 22f,  135f, 25f, 47f, 45f, 0.95, 0.05, 0.40, 0.20, 0.15, 0.40, 0.40, 0.45, 2.2),
+        ["p10k"] = new("p10k", "Premier 10k",10000,  56f, 0.25f, 0.18f,  9.5f, 0.42f, 0.36f, 0.16f, 190f, 29f,  280f, 35f, 51f, 62f, 0.62, 0.38, 0.60, 0.45, 0.08, 0.30, 0.50, 0.60, 1.7),
+        ["p15k"] = new("p15k", "Premier 15k",15000,  74f, 0.15f, 0.10f,  6.5f, 0.30f, 0.22f, 0.10f, 320f, 37f,  480f, 45f, 54f, 76f, 0.36, 0.64, 0.78, 0.65, 0.04, 0.24, 0.52, 0.72, 1.3),
+        ["p20k"] = new("p20k", "Premier 20k",20000,  88f, 0.08f, 0.04f,  3.8f, 0.18f, 0.11f, 0.05f, 500f, 46f,  740f, 55f, 58f, 88f, 0.22, 0.78, 0.90, 0.85, 0.02, 0.18, 0.55, 0.80, 1.0),
+        ["p25k"] = new("p25k", "Premier 25k+",25000, 96f, 0.04f, 0.02f,  2.2f, 0.10f, 0.05f, 0.03f, 700f, 54f, 1020f, 64f, 61f, 95f, 0.15, 0.85, 0.95, 0.95, 0.00, 0.15, 0.60, 0.85, 0.8),
         // Dedicated Tier-1 Pro tier (above human Global, target ~58-62% HS like HLTV/BLAST benchmarks)
-        ["pro"]  = new("pro",  "Tier-1 Pro", 32000, 100f, 0.015f,0.00f,  0.9f, 0.04f, 0.02f, 0.015f,2900f,45f, 3000f, 40f, 64f, 99f, 0.02, 0.80, 0.99, 0.98, 0.00, 0.00, 0.55, 0.88, 0.6),
+        ["pro"]  = new("pro",  "Tier-1 Pro", 32000, 100f, 0.015f,0.00f,  0.9f, 0.04f, 0.02f, 0.015f,900f, 61f, 1350f, 74f, 64f, 99f, 0.02, 0.80, 0.99, 0.98, 0.00, 0.00, 0.55, 0.90, 0.6),
         // Competitive every 3rd rank (Silver II .. Global Elite)
-        ["c_s2"]  = new("c_s2",  "Silver II",         3000, 28f, 0.44f, 0.35f, 16.0f, 0.65f, 0.62f, 0.26f,  75f, 20f,  100f, 22f, 45f, 35f, 0.98, 0.02, 0.30, 0.10, 0.92, 0.08, 0.00, 0.15, 2.5),
-        ["c_se"]  = new("c_se",  "Silver Elite",      6000, 44f, 0.32f, 0.24f, 12.0f, 0.50f, 0.46f, 0.20f, 130f, 24f,  180f, 26f, 48f, 50f, 0.88, 0.12, 0.46, 0.28, 0.68, 0.32, 0.00, 0.30, 2.0),
-        ["c_gn2"] = new("c_gn2", "Gold Nova II",     10000, 58f, 0.23f, 0.17f,  9.0f, 0.40f, 0.34f, 0.15f, 240f, 29f,  360f, 30f, 51f, 64f, 0.62, 0.38, 0.64, 0.48, 0.42, 0.50, 0.08, 0.42, 1.6),
-        ["c_mg1"] = new("c_mg1", "Master Guardian I",14000, 71f, 0.16f, 0.11f,  7.0f, 0.32f, 0.24f, 0.11f, 460f, 33f,  680f, 33f, 54f, 74f, 0.44, 0.56, 0.76, 0.62, 0.24, 0.52, 0.24, 0.52, 1.35),
-        ["c_dmg"] = new("c_dmg", "DMG",              18000, 83f, 0.10f, 0.06f,  4.6f, 0.22f, 0.14f, 0.06f, 980f, 38f, 1350f, 36f, 57f, 84f, 0.28, 0.72, 0.86, 0.80, 0.08, 0.42, 0.50, 0.65, 1.1),
-        ["c_lem"] = new("c_lem", "LEM",              22500, 92f, 0.06f, 0.03f,  3.0f, 0.14f, 0.08f, 0.04f,1750f, 42f, 2100f, 39f, 60f, 92f, 0.18, 0.82, 0.93, 0.90, 0.00, 0.25, 0.65, 0.72, 0.9),
-        ["c_ge"]  = new("c_ge",  "Global Elite",     26000, 97f, 0.04f, 0.02f,  2.0f, 0.09f, 0.05f, 0.025f,2300f,44f, 2600f, 40f, 62f, 96f, 0.14, 0.86, 0.96, 0.95, 0.00, 0.10, 0.70, 0.78, 0.75),
+        ["c_s2"]  = new("c_s2",  "Silver II",         3000, 28f, 0.44f, 0.35f, 16.0f, 0.65f, 0.62f, 0.26f,  75f, 20f,  100f, 22f, 45f, 35f, 0.98, 0.02, 0.30, 0.10, 0.30, 0.45, 0.25, 0.35, 2.5),
+        ["c_se"]  = new("c_se",  "Silver Elite",      6000, 44f, 0.32f, 0.24f, 12.0f, 0.50f, 0.46f, 0.20f, 125f, 24f,  175f, 28f, 48f, 50f, 0.88, 0.12, 0.46, 0.28, 0.12, 0.38, 0.42, 0.48, 2.0),
+        ["c_gn2"] = new("c_gn2", "Gold Nova II",     10000, 58f, 0.23f, 0.17f,  9.0f, 0.40f, 0.34f, 0.15f, 190f, 29f,  280f, 35f, 51f, 64f, 0.62, 0.38, 0.64, 0.48, 0.08, 0.30, 0.50, 0.60, 1.6),
+        ["c_mg1"] = new("c_mg1", "Master Guardian I",14000, 71f, 0.16f, 0.11f,  7.0f, 0.32f, 0.24f, 0.11f, 280f, 35f,  420f, 43f, 54f, 74f, 0.44, 0.56, 0.76, 0.62, 0.04, 0.24, 0.52, 0.72, 1.35),
+        ["c_dmg"] = new("c_dmg", "DMG",              18000, 83f, 0.10f, 0.06f,  4.6f, 0.22f, 0.14f, 0.06f, 420f, 42f,  620f, 51f, 57f, 84f, 0.28, 0.72, 0.86, 0.80, 0.02, 0.18, 0.55, 0.80, 1.1),
+        ["c_lem"] = new("c_lem", "LEM",              22500, 92f, 0.06f, 0.03f,  3.0f, 0.14f, 0.08f, 0.04f, 600f, 50f,  880f, 60f, 60f, 92f, 0.18, 0.82, 0.93, 0.90, 0.00, 0.15, 0.60, 0.85, 0.9),
+        ["c_ge"]  = new("c_ge",  "Global Elite",     26000, 97f, 0.04f, 0.02f,  2.0f, 0.09f, 0.05f, 0.025f,740f, 55f, 1080f, 66f, 62f, 96f, 0.14, 0.86, 0.96, 0.95, 0.00, 0.12, 0.60, 0.85, 0.75),
     };
 
     private bool IsEnabled => _defaultRank != null || _teamTRanks != null || _teamCtRanks != null || _identities.Values.Any(x => x.RankOverride != null);
@@ -436,37 +463,50 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
     public override void Load(bool hotReload)
     {
+        BotCost.WarmUp.Start(typeof(HumanBotsPlugin).Assembly, () => JsonSerializer.Serialize(new Dictionary<string, TacticArm> { ["-"] = new() }));
         LoadPersonalities();
         LoadTranslations();
         LoadState();
-        RegisterEventHandler<EventRoundStart>(OnRoundStart);
-        RegisterEventHandler<EventRoundFreezeEnd>(OnRoundFreezeEnd);
-        RegisterEventHandler<EventBombBeginplant>(OnBombBeginPlant);
-        RegisterEventHandler<EventBombPlanted>(OnBombPlanted);
-        RegisterEventHandler<EventBombBegindefuse>(OnBombBeginDefuse);
-        RegisterEventHandler<EventRoundEnd>(OnRoundEnd);
-        RegisterEventHandler<EventCsWinPanelMatch>(OnMatchEnd);
-        RegisterEventHandler<EventPlayerHurt>(OnPlayerHurt);
-        RegisterEventHandler<EventPlayerDeath>(OnPlayerDeath);
-        RegisterEventHandler<EventPlayerBlind>(OnPlayerBlind);
-        RegisterEventHandler<EventWeaponFire>(OnWeaponFire);
-        RegisterEventHandler<EventWeaponReload>(OnWeaponReload);
-        RegisterEventHandler<EventSmokegrenadeDetonate>(OnSmokeDetonate);
-        RegisterEventHandler<EventPlayerDisconnect>(OnPlayerDisconnect);
+        On<EventRoundStart>(OnRoundStart);
+        On<EventRoundFreezeEnd>(OnRoundFreezeEnd);
+        On<EventBombBeginplant>(OnBombBeginPlant);
+        On<EventBombPlanted>(OnBombPlanted);
+        On<EventBombBegindefuse>(OnBombBeginDefuse);
+        On<EventBombDefused>((_, _) => EndDefuse());
+        On<EventBombExploded>((_, _) => EndDefuse());
+        On<EventRoundEnd>(OnRoundEnd);
+        On<EventCsWinPanelMatch>(OnMatchEnd);
+        On<EventPlayerHurt>(OnPlayerHurt);
+        On<EventPlayerDeath>(OnPlayerDeath);
+        On<EventPlayerBlind>(OnPlayerBlind);
+        On<EventWeaponFire>(OnWeaponFire);
+        On<EventWeaponReload>(OnWeaponReload);
+        On<EventSmokegrenadeDetonate>(OnSmokeDetonate);
+        On<EventPlayerDisconnect>(OnPlayerDisconnect);
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
         RegisterArbiter();
         RegisterCombatIntel();
+        RegisterBrain();
         RegisterOrders();
+        StartVoiceOrders();
+        RegisterTrainer();
         CommsLoad();
         SpeechLoad();
         Log($"Loaded v{ModuleVersion} ({_personalities.Count} personalities, {Ranks.Count} ranks, {TTactics.Length}T/{CtTactics.Length}CT macro strats)");
     }
 
-    public override void OnAllPluginsLoaded(bool hotReload) => ResolveApi();
+    public override void OnAllPluginsLoaded(bool hotReload)
+    {
+        ResolveApi();
+        CheckSenseData();
+    }
 
     public override void Unload(bool hotReload)
     {
+        _voiceOrderStop?.Cancel();
+        _voiceOrderStop?.Dispose();
         EndRoundControl();
+        SaveAngles();
         if (IsEnabled || _savedCvars.Count > 0) RestoreEngineDefaults();
         RestoreSenses();
         _speech?.Dispose();
@@ -491,6 +531,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     // Fresh match: new characters, new form, stacks assigned from the starting sides again.
     private void ResetMatch()
     {
+        BrainMatchReset();
         _identities.Clear();
         _roundNo = 0;
         CommsResetMatch();
@@ -506,6 +547,8 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _econ.Reset();
         _roundHistory.Clear();
         ClearQueuedOrders();
+        ClearAllHumanClaims();
+        ResetTrainerMatch();
     }
 
     private void RestoreEngineDefaults()
@@ -515,6 +558,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         RestoreAimCvars();
         Server.ExecuteCommand("bot_aim mixed");
         Server.ExecuteCommand("bot_nades normal");
+        if (HasHumanNades(ModuleDirectory))
+        {
+            Server.ExecuteCommand("bot_nades_hear reset");
+            foreach (string side in new[] { "t", "ct" }) Server.ExecuteCommand($"bot_nades_prep {side} 100");
+        }
         Server.ExecuteCommand("bot_defense_rush_chance 10");
         try { _api?.ClearAllBuyPlans(); }
         catch (Exception ex) { Log($"WARNING could not clear buy plans: {ex.Message}"); }
@@ -692,6 +740,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             UserId = old?.UserId,
             OriginCt = old?.OriginCt,
             LossStreak = old?.LossStreak ?? 0,
+            Reads = old?.Reads ?? new MatchReads(),
             Pinned = true
         };
         Answer(cmd, $"[HumanBots] slot {slot} -> rank={spec.Id}, personality={pers.Id} ({pers.Name}), applies from next round");
@@ -792,6 +841,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
     private HookResult OnRoundStart(EventRoundStart @event, GameEventInfo info)
     {
+        if (BotCost.WarmUp.TakeResult() is { } warm) Log(warm);
         EndRoundControl();
         if (!IsEnabled)
         {
@@ -808,6 +858,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         AssignIdentities(allBots);
         PickCallers(allBots);
         ApplySenses();
+        BrainRoundStart(allBots);
         CommsBeginRound(allBots);
 
         var bots = allBots.Where(p => p.PawnIsAlive).ToList();
@@ -842,29 +893,46 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         // 3. Per-round UCB1 bandit tactics. The keys are kept so OnRoundEnd rewards exactly these arms.
         _curTRankKey = tInfo.Key;
         _curCtRankKey = ctInfo.Key;
-        _curTTactic = PickTactic(map, tInfo.Key ?? tInfo.Avg.Id, "T", TTactics, tInfo.Avg.BanditExploration);
-        _curCtTactic = PickTactic(map, ctInfo.Key ?? ctInfo.Avg.Id, "CT", CtTactics, ctInfo.Avg.BanditExploration);
+        _curTTactic = TacticFromBook(isCt: false, tInfo.Avg.Elo) ?? PickTactic(map, tInfo.Key ?? tInfo.Avg.Id, "T", TTactics, tInfo.Avg.BanditExploration);
+        // Include saved primary rifles (capped at 2900) so a CT team with rifles from the prior round does not gamble-stack on low cash (BT9).
+        double ctMoney = ctBots.Count > 0
+            ? ctBots.Average(b => Money(b) + (ReadLoadout(b).Primary is { } g ? Math.Min(WeaponCost(g), 2900) : 0))
+            : 0;
+        bool allowGamble = SetupRules.AllowGamble(ctMoney, IsPistolRound(ctBots.Count > 0 ? ctBots.Average(Money) : 0), ctInfo.Avg.Elo, _rng.NextDouble());
+        _curCtTactic = TacticFromBook(isCt: true, ctInfo.Avg.Elo, allowGamble) ?? PickTactic(map, ctInfo.Key ?? ctInfo.Avg.Id, "CT", CtTactics, ctInfo.Avg.BanditExploration);
         _funT = RollFunStrat(tBots, tInfo, isCt: false);
         _funCt = RollFunStrat(ctBots, ctInfo, isCt: true);
 
         // Economy-aware sanity check: never call "Anti_Eco_Long" when CTs themselves are broke, or when Ts are full-buying rich.
         if (_funCt == null && ctBots.Count > 0)
         {
-            double ctAvg = ctBots.Average(Money);
+            double ctAvg = ctMoney;
             // The T side is judged by what CTs could know, never by its real money.
             bool tFullBuy = _econ.Expected(enemyCt: false) is EnemyBuy.Full or EnemyBuy.Unknown;
-            if (_curCtTactic == "Anti_Eco_Long" && (ctAvg < 3400.0 || tFullBuy))
+            if (_nextSetup == null && _curCtTactic == "Anti_Eco_Long" && (ctAvg < 3400.0 || tFullBuy))
                 _curCtTactic = ctAvg < 3400.0 ? "Gamble_Stack" : "Standard_Hold";
-            else if (ctAvg < 3200.0 && ctAvg > 900.0 && _curCtTactic == "Standard_Hold" && _rng.NextDouble() < 0.35)
+            else if (_nextSetup == null && ctAvg < 3200.0 && ctAvg > 900.0 && _curCtTactic == "Standard_Hold" && _rng.NextDouble() < 0.35)
                 _curCtTactic = "Gamble_Stack";
         }
 
+        if (!allowGamble)
+        {
+            if (_curCtTactic == "Gamble_Stack") _curCtTactic = "Standard_Hold";
+            if (_funCt == "Fun_CT_4Stack") _funCt = null;
+        }
         AdoptQueuedOrder(isCt: false);
         AdoptQueuedOrder(isCt: true);
-        Server.ExecuteCommand($"bot_defense_rush_chance {DefenseRushChance(_curCtTactic, _funCt)}");
+        // Without a call there is no common plan: everybody plays his own round, and the tactic is neither played nor learned from.
+        bool tCalled = RollPlanCall(isCt: false, tBots), ctCalled = RollPlanCall(isCt: true, ctBots);
+        if (!tCalled) _funT = _curTRankKey = null;
+        if (!ctCalled) _funCt = _curCtRankKey = null;
+        Server.ExecuteCommand($"bot_defense_rush_chance {DefenseRushChance(ctCalled ? _curCtTactic : "", _funCt)}");
 
         MakePlan(isCt: false, _curTTactic, _funT, _orders[0] is { Kind: not OrderKind.Fake } to ? to.Site : _orders[0] is { } tf ? OtherSite(tf.Site) : null);
         MakePlan(isCt: true, _curCtTactic, _funCt, _orders[1]?.Site);
+        tCalled = CalledByPlan(isCt: false, tCalled);
+        _plans[0].Called = tCalled;
+        _plans[1].Called = ctCalled;
         TeamBuy? tBuy = null, ctBuy = null;
         if (api != null)
         {
@@ -874,8 +942,12 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             ctBuy = ApplyTeam(api, ctBots, isCt: true, _curCtTactic, _funCt, TakeQueuedBuy(isCt: true));
             ActivateOrder(isCt: false);
             ActivateOrder(isCt: true);
+            TemperPlan(isCt: false, tBots);
+            TemperPlan(isCt: true, ctBots);
         }
 
+        TrainerBeginRound(tBuy, ctBuy);
+        SendHearingToNades();
         CommsFreezeTime(tBots, ctBots, tBuy, ctBuy);
         PublishIglState("freeze");
         return HookResult.Continue;
@@ -912,13 +984,14 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         PlanNades(_plans[0]);
         _monitor?.Kill();
         int gen = _roundGen;
-        _monitor = AddTimer(MonitorInterval, () => OnMonitorTick(gen), TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
+        _monitor = AddTimer(MonitorInterval, () => Timed(PerfPart.Combat, nameof(OnMonitorTick), gen, () => OnMonitorTick(gen)), TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
         StartKnifeSprints();
         return HookResult.Continue;
     }
 
     private HookResult OnRoundEnd(EventRoundEnd @event, GameEventInfo info)
     {
+        ClearDefuse();
         int w = @event.Winner;
         if (IsEnabled) CommsRoundEnd(w); // before EndRoundControl clears the round
         if (IsEnabled)
@@ -927,6 +1000,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (w is 2 or 3) { RememberRound(w == 2); LogPlans(w); }
         }
         EndRoundControl();
+        PerfRoundEnd();
         if (!IsEnabled) return HookResult.Continue;
         if (_roundNo % 5 == 0)
             Log($"micro stats: crouches={_crouchDips} ad={_adStrafes} jiggles={_jiggles} wide={_wideSwings} fake_plant={_fakePlants} fake_def={_fakeDefuses} fake_rel={_fakeReloads}/{_reloadEvents} trig_disc={_triggerDiscs} smoke_fade={_smokeFades} anti_flash={_antiFlashes} clutches={_clutches} pre_aim={_preAims} sound_alert={_soundAlerts} flash_turn={_flashTurns} arb_preempt={_arbiter.Preemptions} arb_denied={_arbiter.Denials}");
@@ -955,8 +1029,14 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var p = @event.Userid;
         if (p == null || !p.IsValid) return HookResult.Continue;
         int slot = p.Slot;
+        ForgetDefuser(p);
+        _inspect.Remove(slot);
         if (_round.Remove(slot, out var st)) ReleaseAll(st);
+        ForgetView(slot);
+        _loops.Remove(slot);
+        _know.ForgetSlot(slot);
         _identities.Remove(slot);
+        ForgetHumanClaims(p.UserId);
         CommsForget(slot);
         return HookResult.Continue;
     }
@@ -965,12 +1045,15 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private void EndRoundControl()
     {
         _roundGen++;
+        ClearDefuse();
         ResetPlans();
         SpeechReset();
         _monitor?.Kill();
         _monitor = null;
         foreach (var st in _round.Values) ReleaseAll(st);
         _round.Clear();
+        _loops.Clear();
+        _air.Clear();
         _arbiter.Clear();
         ClearCombatIntel();
         ClearRoundOrders();
@@ -1222,6 +1305,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private TeamBuy? ApplyTeam(IBotControllerApi api, List<CCSPlayerController> team, bool isCt, string tactic, string? fun, BuyOverride buyOverride)
     {
         if (team.Count == 0) return null;
+        if (!PlanOf(isCt).Called) tactic = "";
 
         var loadouts = team.ToDictionary(b => b.Slot, ReadLoadout);
         var buy = MakeTeamBuy(team, loadouts, isCt, fun, buyOverride);
@@ -1266,14 +1350,16 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             float tiltAgg = tilted ? Math.Max(6f, mood.Aggression) : mood.Aggression;
             float tiltTw = tilted ? Math.Min(-8f, mood.Teamwork) : mood.Teamwork;
             bool isLurk = bot.Slot == roles.Lurker;
+            var skills = SkillsOf(id);
             var st = new BotRoundState
             {
+                Skills = skills,
                 Slot = bot.Slot,
                 IsCt = isCt,
                 Rank = rk,
                 Pers = pers,
                 RawAgg = sideBaseAgg + pers.AggressionDelta + tiltAgg + roundNoise,
-                RawTw = rk.BaseTeamwork + pers.TeamworkDelta + tiltTw,
+                RawTw = Skilled(rk, skills, Skill.Teamplay, r => r.BaseTeamwork) + pers.TeamworkDelta + tiltTw,
                 TiltSmokePush = tilted ? 0.06 : 0.0,
                 BaseFocus = Math.Max(0.5f, rk.AimFocusInitial * pers.FocusScale * (1.0f - id.FormDelta)),
                 IsDecoy = roles.Decoys.Contains(bot.Slot),
@@ -1283,13 +1369,14 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             };
             ApplyTacticToState(st, tactic, fun, roles.Aggressors.Contains(bot.Slot));
 
+            var spring = LookPhysics.ForElo(rk.Elo, rk.Elo);
             var patch = new BotProfilePatch
             {
                 Fields = BotProfileFields.Skill | BotProfileFields.ReactionTime | BotProfileFields.AttackDelay
                        | BotProfileFields.AimFocusInitial | BotProfileFields.AimFocusDecay
                        | BotProfileFields.AimFocusOffsetScale | BotProfileFields.AimFocusInterval
-                       | BotProfileFields.LookStiffNormal | BotProfileFields.LookDampNormal
-                       | BotProfileFields.LookStiffAtk | BotProfileFields.LookDampAtk
+                       | BotProfileFields.LookAccelNormal | BotProfileFields.LookStiffNormal | BotProfileFields.LookDampNormal
+                       | BotProfileFields.LookAccelAtk | BotProfileFields.LookStiffAtk | BotProfileFields.LookDampAtk
                        | BotProfileFields.Aggression | BotProfileFields.Teamwork,
                 Skill = Math.Clamp(rk.Skill + pers.SkillDelta + formSkill + roundNoise * 0.5f, 5f, 100f),
                 ReactionTime = Math.Max(0.01f, (rk.ReactionTime + pers.ReactionDelta + formReact) * ctHoldReactMul),
@@ -1298,20 +1385,27 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 AimFocusDecay = rk.AimFocusDecay,
                 AimFocusOffsetScale = rk.AimFocusOffsetScale,
                 AimFocusInterval = rk.AimFocusInterval,
-                LookStiffNormal = rk.LookStiffNormal,
-                LookDampNormal = rk.LookDampNormal,
-                LookStiffAtk = rk.LookStiffAtk,
-                LookDampAtk = rk.LookDampAtk,
+                LookAccelNormal = spring.AccelNormal,
+                LookStiffNormal = spring.StiffNormal,
+                LookDampNormal = spring.DampNormal,
+                LookAccelAtk = spring.AccelAtk,
+                LookStiffAtk = spring.StiffAtk,
+                LookDampAtk = spring.DampAtk,
                 Aggression = st.BaseAgg,
                 Teamwork = st.BaseTw,
             };
+            (st.BaseReact, st.BaseAttackDelay) = (patch.ReactionTime, patch.AttackDelay);
+            if (!skills.IsFlat) ApplySkills(ref patch, st, ctHoldReactMul);
             if (ApplyBotProfile(api, bot.Slot, in patch, "round start")) ConfirmProfileOnce(api, bot, in patch, isCt);
 
             _round[bot.Slot] = st;
 
+            bool temperForce = TemperTryForceBuy(bot, isCt, buy, loadouts[bot.Slot]);
             bool brokeEco = false;
-            var plan = BuildBuyPlan(rk, pers, Money(bot), loadouts[bot.Slot], buy, buy.GotDrop.Contains(bot.Slot), buy.HeroSlot == bot.Slot, EcoPenalty(bot.Slot, id), out brokeEco);
+            var plan = BuildBuyPlan(rk, pers, Money(bot), loadouts[bot.Slot], buy, buy.GotDrop.Contains(bot.Slot), buy.HeroSlot == bot.Slot, EcoPenalty(bot.Slot, id), out brokeEco, temperForce, buy.AwpSlot == bot.Slot);
+            plan = WithGrenades(plan, rk, st, Money(bot), loadouts[bot.Slot], buy, pers);
             if (brokeEco) buy.EcoBreakers.Add(bot.Slot);
+            if (temperForce) TemperAnnounceForceBuy(bot, isCt, brokeEco ? plan : null);
             ScheduleBuyPlan(api, bot, plan);
         }
         return buy;
@@ -1321,7 +1415,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         double avgMoney = team.Average(Money);
         bool isPistol = IsPistolRound(avgMoney);
-        double ecoThresh = isCt ? 3550.0 : 3400.0;
+        // Below this a rifle leaves no money for armour and grenades. In real matches four or more players have a rifle in 44% of the rounds,
+        // the bots had one in 80%, but then with empty bags.
+        double ecoThresh = isCt ? 4150.0 : 3850.0;
         // A saved gun counts like the money it would cost, otherwise survivors drag the team into an eco.
         double avgWorth = team.Average(b => Money(b) + (loadouts[b.Slot].Primary is { } gun ? Math.Min(WeaponCost(gun), 2900) : 0));
         return new TeamBuy
@@ -1337,6 +1433,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             Fun = buyOverride == BuyOverride.Auto ? fun : null,
             Override = buyOverride,
             AwpTaken = loadouts.Values.Any(l => l.Primary == "awp"),
+            AwpSlot = team.Where(b => _identities.ContainsKey(b.Slot))
+                .OrderByDescending(b => _identities[b.Slot].Personality.PrefersAwp).ThenByDescending(b => SkillsOf(_identities[b.Slot])[Skill.Crosshair])
+                .Select(b => (int?)b.Slot).FirstOrDefault() ?? -1,
             Kits = loadouts.Values.Count(l => l.Defuser)
         };
     }
@@ -1461,6 +1560,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
             string? primary = null;
             int primaryDef = -1, secondaryDef = -1;
+            var nades = new List<string>();
             var weapons = pawn.WeaponServices?.MyWeapons;
             if (weapons != null)
             {
@@ -1475,6 +1575,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                         primaryDef = weapon.AttributeManager.Item.ItemDefinitionIndex;
                     }
                     else if (Pistols.Contains(name)) secondaryDef = weapon.AttributeManager.Item.ItemDefinitionIndex;
+                    else if (BuyRules.TypeOf(name) is { } nade) nades.Add(nade);
                 }
             }
 
@@ -1485,7 +1586,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 helmet = items.HasHelmet;
                 defuser = items.HasDefuser;
             }
-            return new Loadout(primary, primaryDef, secondaryDef, pawn.ArmorValue, helmet, defuser);
+            return new Loadout(primary, primaryDef, secondaryDef, pawn.ArmorValue, helmet, defuser) { Nades = nades };
         }
         catch (Exception ex)
         {
@@ -1503,24 +1604,31 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         int cost = buy.IsCt ? 2900 : 2700;
         bool HasRifle(CCSPlayerController b) => loadouts[b.Slot].Primary is { } gun && Rifles.Contains(gun);
         // The donor must keep a rifle: already holding one, or still able to pay rifle + kevlar afterwards.
-        bool CanDonate(CCSPlayerController b) => Money(b) >= 5200 && (HasRifle(b) || Money(b) - cost >= cost + 650);
+        // The AWPer of the team keeps his money for the AWP.
+        bool WantsAwp(CCSPlayerController b) => !buy.AwpTaken && buy.AwpSlot == b.Slot && Money(b) < 8500;
+        bool CanDonate(CCSPlayerController b) => !WantsAwp(b) && Money(b) >= 5200 && (HasRifle(b) || Money(b) - cost >= cost + 650);
 
         var donors = new Queue<CCSPlayerController>(team.Where(CanDonate).OrderByDescending(Money)
             .Where(b => _identities.TryGetValue(b.Slot, out var id) && _rng.NextDouble() < id.Personality.DropBias));
         foreach (var broke in team.Where(b => Money(b) < 2400 && !HasRifle(b)).OrderBy(Money).ToList())
         {
-            if (donors.Count == 0) return;
-            var donor = donors.Dequeue();
-            var from = donor.InGameMoneyServices;
-            var to = broke.InGameMoneyServices;
-            if (from == null || to == null) continue;
+            while (donors.Count > 0)
+            {
+                var donor = donors.Dequeue();
+                if (TemperRefusesDrop(donor, broke, buy.IsCt)) continue;
+                var from = donor.InGameMoneyServices;
+                var to = broke.InGameMoneyServices;
+                if (from == null || to == null) continue;
 
-            from.Account = Math.Max(0, from.Account - cost);
-            to.Account = Math.Min(16000, to.Account + cost);
-            NotifyMoneyChanged(donor);
-            NotifyMoneyChanged(broke);
-            buy.GotDrop.Add(broke.Slot);
-            CommsDrop(donor, broke, buy.IsCt ? "m4a1" : "ak47");
+                from.Account = Math.Max(0, from.Account - cost);
+                to.Account = Math.Min(16000, to.Account + cost);
+                NotifyMoneyChanged(donor);
+                NotifyMoneyChanged(broke);
+                buy.GotDrop.Add(broke.Slot);
+                CommsDrop(donor, broke, buy.IsCt ? "m4a1" : "ak47");
+                break;
+            }
+            if (donors.Count == 0) return;
         }
     }
 
@@ -1532,7 +1640,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     }
 
     // Returns the buy aliases for this bot, or null when it should not buy anything.
-    private string? BuildBuyPlan(RankSpec rk, PersonalitySpec pers, int money, Loadout have, TeamBuy team, bool gotDrop, bool isHeroAk, double ecoPenalty, out bool brokeEco)
+    private string? BuildBuyPlan(RankSpec rk, PersonalitySpec pers, int money, Loadout have, TeamBuy team, bool gotDrop, bool isHeroAk, double ecoPenalty, out bool brokeEco, bool temperForce = false, bool takesAwp = false)
     {
         brokeEco = false;
         var items = new List<string>();
@@ -1577,31 +1685,40 @@ public sealed partial class HumanBotsPlugin : BasePlugin
                 if (keepsRifle) AddArmor(items, ref budget, have, wantHelmet: false);
                 return Plan();
             }
-            if (_rng.NextDouble() < effEcoDisc)
+            if (!temperForce && _rng.NextDouble() < effEcoDisc)
             {
-                if (budget >= 2400 && !pers.PrefersAwp) items.Add("p250");
+                items.AddRange(BuyRules.LightBuy(BuyRules.Spare(money, pers.PrefersAwp), isCt, have.Armor >= 50));
                 return Plan();
             }
-            // Individual eco break (ego player, wildcard or low-elo force buy)
-            brokeEco = true;
+            // Individual eco break (ego player, wildcard, tilted force buy or low-elo force buy)
             var force = pers.ForcePrefFor(isCt);
             if (force.Length > 0)
             {
                 BuyForced(items, ref budget, force, have, isCt);
-                return Plan();
+                if (items.Count > 0) { brokeEco = true; return Plan(); }
             }
-            if (budget >= 3000 && pers.PrefersSmgs && rk.Skill < 65f) return "vest p90";
-            if (isCt && budget >= 1900) return "vest mp9";
-            if (!isCt && budget >= 1700) return "vest mac10";
-            return budget >= 700 ? "deagle" : null;
+            string? fallback = budget >= 3000 && pers.PrefersSmgs && rk.Skill < 65f ? "vest p90"
+                : isCt && budget >= 1900 ? "vest mp9"
+                : !isCt && budget >= 1700 ? "vest mac10"
+                : budget >= 700 ? "deagle" : null;
+            brokeEco = fallback != null;
+            return fallback;
         }
 
         // Realistic CS2 armor economy: CTs buy Kevlar only (650$) when they expect AKs and budget < 4600$ (saves 350$ for M4/AUG!)
         bool wantHelmet = WantsHelmet(rk, budget, isCt);
 
-        if (!keepsRifle)
+        // A rich AWPer with a saved rifle still goes for his own weapon.
+        bool backToAwp = keepsRifle && have.Primary != "awp" && takesAwp && !team.AwpTaken && budget >= 5400 && _rng.NextDouble() < rk.AwpProb;
+        if (backToAwp)
         {
-            string? picked = PickPrimary(rk, pers, budget, have, team, gotDrop);
+            items.Add("awp");
+            budget -= WeaponCost("awp");
+            team.AwpTaken = true;
+        }
+        else if (!keepsRifle)
+        {
+            string? picked = PickPrimary(rk, pers, budget, have, team, gotDrop, takesAwp);
             if (picked != null)
             {
                 items.Add(picked);
@@ -1622,8 +1739,35 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         return Plan();
     }
 
+    // Grenades from the money that is left after gun and armour. They are bought like by a player, so everybody sees them,
+    // the dead drop them, and HumanNades throws what is in the bag.
+    private string? WithGrenades(string? plan, RankSpec rk, BotRoundState st, int money, Loadout have, TeamBuy team, PersonalitySpec pers)
+    {
+        if (!HasHumanNades(ModuleDirectory) || team.Override == BuyOverride.Save) return plan;
+        var items = plan?.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList() ?? [];
+        int left = money;
+        foreach (string item in items)
+            left -= item switch { "vest" => 650, "vesthelm" => have.Armor >= 100 ? 350 : 1000, "defuser" => 400, _ => WeaponCost(item) };
+        float skill = st.Skills[Skill.Utility];
+        int wanted = BuyRules.Wanted(st.Skills.EloOf(Skill.Utility), skill, _rng);
+        if (team.IsPistol)
+        {
+            // Some buy grenades instead of armour in the first round.
+            if (items is ["vest"] && _rng.NextDouble() < 0.15 + 0.3 * skill) { items.Clear(); left = money; wanted = Math.Max(2, wanted); }
+            else if (left < 200) return plan;
+        }
+        else if (team.ShouldEco && !items.Any(i => WeaponCost(i) >= 1700 && i is not ("vest" or "vesthelm" or "defuser")) && have.Primary == null)
+        {
+            // Saving: only what the next round does not need. Who broke the eco has spent more already, then nothing is left here.
+            left = BuyRules.Spare(money, pers.PrefersAwp) - (money - left);
+        }
+        if (items.Any(i => BuyRules.TypeOf(i) != null)) return plan;
+        items.AddRange(BuyRules.Shop(wanted, left, team.IsCt, have.Nades, _rng).Select(t => BuyRules.Alias(t, team.IsCt)));
+        return items.Count > 0 ? string.Join(" ", items) : null;
+    }
+
     // Full-buy primary. Kevlar is reserved first, except for the AWP and for a dropped rifle.
-    private string? PickPrimary(RankSpec rk, PersonalitySpec pers, int budget, Loadout have, TeamBuy team, bool gotDrop)
+    private string? PickPrimary(RankSpec rk, PersonalitySpec pers, int budget, Loadout have, TeamBuy team, bool gotDrop, bool takesAwp)
     {
         bool isCt = team.IsCt;
         if (gotDrop) return isCt ? "m4a1_silencer" : "ak47";
@@ -1632,8 +1776,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         // One roll decides about the AWP; a failed roll also removes it from the preference list.
         // $4750 is enough: a glass-cannon AWP is a normal buy, armor follows from what is left.
-        bool wantsAwp = pers.PrefersAwp || prefs.Contains("awp", StringComparer.OrdinalIgnoreCase);
+        bool wantsAwp = takesAwp || pers.PrefersAwp || prefs.Contains("awp", StringComparer.OrdinalIgnoreCase);
         if (wantsAwp && !team.AwpTaken && budget >= WeaponCost("awp") && _rng.NextDouble() < rk.AwpProb) return "awp";
+        // Money for a rifle but not for armour and grenades as well: many take an SMG with everything.
+        if (have.Primary == null && budget < 3700 && budget >= 1900 && _rng.NextDouble() < 0.4) return isCt ? "mp9" : "mac10";
 
         // A saved SMG/shotgun/scout is only replaced by a real rifle.
         bool upgradeOnly = have.Primary != null;
@@ -1763,25 +1909,33 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         if (_api == null) return;
         float now = Server.CurrentTime;
-        float agg = st.BaseAgg + st.TimingAgg + st.PlantAgg + st.ClutchAgg + st.OrderAgg
+        float agg = st.BaseAgg + st.TimingAgg + st.PlantAgg + st.ClutchAgg + st.OrderAgg + st.TemperAgg
                   - (now < st.AbortUntil ? 25f : 0f)
                   + (now < st.RepositionUntil ? 14f : 0f);
-        float tw = st.BaseTw + st.TimingTw + st.PlantTw + st.ClutchTw + st.OrderTw;
+        float tw = st.BaseTw + st.TimingTw + st.PlantTw + st.ClutchTw + st.OrderTw + st.TemperTw;
         if (now < st.RotateUntil) { agg = 82f; tw = 95f; }
         if (st.Stubborn) tw = 8f;
 
         var fields = BotProfileFields.Teamwork | BotProfileFields.Aggression;
         float focus = st.BaseFocus;
         // Slight focus tightening in clutches for composed players and after hearing somebody.
-        bool clutchFocus = st.ClutchActive && st.Tier != RankTier.Low;
+        bool clutchFocus = st.ClutchActive && st.TierIn(Skill.Composure) != RankTier.Low;
+        var (brainReact, brainFocus) = _brains.TryGetValue(st.Slot, out var brain) && BrainOn(st) ? (brain.React, brain.Focus) : (1f, 1f);
+        bool brainActive = brainReact != 1f || brainFocus != 1f;
+        focus *= brainFocus;
         bool alert = now < st.AlertUntil;
         if (clutchFocus) focus *= (float)Math.Clamp(1.0 - 0.12 * st.Pers.ClutchScale, 0.75, 1.0);
         if (alert) focus *= st.Tier switch { RankTier.Low => 0.95f, RankTier.Mid => 0.90f, _ => 0.86f };
-        if (clutchFocus || alert || st.FocusChanged)
+        if (clutchFocus || alert || brainActive || st.FocusChanged)
         {
             fields |= BotProfileFields.AimFocusInitial;
             focus = Math.Max(0.5f, focus);
-            st.FocusChanged = clutchFocus || alert;
+            st.FocusChanged = clutchFocus || alert || brainActive;
+        }
+        if (brainActive || st.BrainChanged)
+        {
+            fields |= BotProfileFields.ReactionTime | BotProfileFields.AttackDelay;
+            st.BrainChanged = brainActive;
         }
 
         var patch = new BotProfilePatch
@@ -1789,7 +1943,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             Fields = fields,
             Aggression = Math.Clamp(agg, 8f, 100f),
             Teamwork = Math.Clamp(tw, 5f, 100f),
-            AimFocusInitial = focus
+            AimFocusInitial = focus,
+            ReactionTime = Math.Max(0.01f, st.BaseReact * brainReact),
+            AttackDelay = Math.Max(0f, st.BaseAttackDelay * brainReact)
         };
         ApplyBotProfile(_api, st.Slot, in patch, context);
     }
@@ -1818,14 +1974,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (pawn == null || !pawn.IsValid) return null;
         var o = pawn.AbsOrigin;
         return o == null ? null : new Vector3(o.X, o.Y, o.Z);
-    }
-
-    private static float NearestEnemy(List<Unit> units, bool isCt, Vector3 pos)
-    {
-        float best = float.MaxValue;
-        foreach (var u in units)
-            if (u.IsCt != isCt) best = Math.Min(best, Vector3.Distance(u.Pos, pos));
-        return best;
     }
 
     private float Between(double lo, double hi) => (float)(lo + _rng.NextDouble() * (hi - lo));
@@ -1903,6 +2051,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         ReleaseHold(st);
         ReleaseKnife(st, rearm: true);
         ReleaseSideStep(st);
+        ReleaseBrake(st);
         ReleaseCrouch(st);
         try
         {
@@ -1945,7 +2094,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         if (!st.KnifeLocked) return;
         st.KnifeLocked = false;
+        long run = st.KnifeRunId;
+        st.KnifeRunId = 0;
         if (_api == null) return;
+        try { if (run > 0) _api.CancelUsercmdSuppression(st.Slot, run); }
+        catch (Exception ex) { WarnApi("CancelUsercmdSuppression/Knife", st.Slot, ex); }
         try
         {
             UnlockWeapon(st, OwnKnife);
@@ -1963,9 +2116,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private void ReleaseAll(BotRoundState st)
     {
         ReleaseHold(st);
+        StopQuietWalk(st);
         ReleaseKnife(st, rearm: false);
         ReleaseReloadLock(st, rearm: false);
         ReleaseSideStep(st);
+        ReleaseBrake(st);
         ReleaseCrouch(st);
         StopView(st);
         _arbiter.ReleaseSlot(st.Slot);
@@ -1983,6 +2138,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         _cachedUnits = units;
         _smokes.RemoveAll(s => now >= s.ExpiresAt);
         _arbiter.Expire(now);
+        TickDefuse(units, now);
         UpdatePlans(units, now);
         ReactToFirstContact(units, now);
         UpdateMacroTimings(units, now);
@@ -1996,21 +2152,27 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             try
             {
                 if (!u.Ctrl.IsBot || u.Ctrl.HasBeenControlledByPlayerThisRound) { ReleaseAll(st); continue; }
+                if (IsObjectiveBusy(u.Slot)) continue;
                 // Only what the team saw or heard. Somebody sneaking up changes nothing here.
                 float enemy = NearestKnownEnemy(u, now);
 
-                if (st.KnifeLocked && (now >= st.KnifeUntil || enemy <= KnifeContactRange(st.Tier))) ReleaseKnife(st, rearm: true);
+                float knifeRange = HasTemperAct(u.Slot, TemperAct.KnifeOut) ? Math.Min(KnifeContactRange(st.Tier), 420f) : KnifeContactRange(st.Tier);
+                if (st.KnifeLocked && (now >= st.KnifeUntil || enemy <= knifeRange)) ReleaseKnife(st, rearm: true);
                 if (st.Hold != HoldKind.None && (now >= st.HoldUntil || enemy < st.HoldEnemyDist)) ReleaseHold(st);
                 // Normally the step's own timer releases it; a movement handle never expires by itself.
                 if (st.StrafeHandle != 0 && now >= st.StrafeUntil + 0.1f) ReleaseSideStep(st);
+                if (st.BrakeHandle != 0 && now >= st.BrakeUntil + 0.05f) ReleaseBrake(st);
                 ExpireReactions(st, now);
 
+                if (st.IsCt && ctAlive <= 1 && HasTemperAct(u.Slot, TemperAct.NoRotate)) TemperStop(u.Slot, "last alive");
                 if (_bombPlanted && st.IsCt) ConsiderSave(st, u, enemy, tAlive - ctAlive);
-                else if (st.Hold == HoldKind.None) ConsiderSmoke(st, u, enemy, now);
+                if (st.Hold == HoldKind.None) ConsiderTemperEarlySave(st, u, enemy, tAlive, ctAlive, now);
+                if (!(_bombPlanted && st.IsCt) && st.Hold == HoldKind.None) ConsiderSmoke(st, u, enemy, now);
 
                 if (st.Hold == HoldKind.None) ConsiderTriggerDiscipline(st, u, enemy, now);
                 ConsiderJiggleOrWideSwing(st, u, units, enemy, now);
                 ConsiderAwareness(st, u, now);
+                ConsiderInspect(st, u, enemy, now);
             }
             catch (Exception ex)
             {
@@ -2034,7 +2196,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     // Mid-round macro phase shifts: Late_Exec crunch and Fake_Hit pivot to the open site.
     private void UpdateMacroTimings(List<Unit> units, float now)
     {
-        if (_bombPlanted || _roundLiveAt <= 0f || _funT != null) return;
+        if (_bombPlanted || _roundLiveAt <= 0f || _funT != null || !_plans[0].Called) return;
 
         if (_curTTactic == "Late_Exec" && !_lateExecTriggered && now - _roundLiveAt >= 42f)
         {
@@ -2042,7 +2204,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             var ts = new List<CCSPlayerController>();
             foreach (var u in units)
             {
-                if (u.IsCt || !_round.TryGetValue(u.Slot, out var st) || st.Pers.IgnoresTeamCalls) continue;
+                if (u.IsCt || !_round.TryGetValue(u.Slot, out var st) || st.Pers.IgnoresTeamCalls || HasTemperAct(u.Slot, TemperAct.SoloPush)) continue;
                 st.TimingAgg = +26f;
                 st.TimingTw = +16f;
                 RefreshProfile(st, "late exec crunch");
@@ -2057,7 +2219,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             var mainPack = new List<CCSPlayerController>();
             foreach (var u in units)
             {
-                if (u.IsCt || !_round.TryGetValue(u.Slot, out var st) || st.Pers.IgnoresTeamCalls || st.IsDecoy) continue;
+                if (u.IsCt || !_round.TryGetValue(u.Slot, out var st) || st.Pers.IgnoresTeamCalls || st.IsDecoy || HasTemperAct(u.Slot, TemperAct.SoloPush)) continue;
                 st.TimingAgg = +24f;
                 st.TimingTw = +10f;
                 RefreshProfile(st, "fake hit pivot");
@@ -2085,17 +2247,18 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         foreach (var u in units)
         {
             if (!_round.TryGetValue(u.Slot, out var st)) continue;
-            if (_rng.NextDouble() >= st.Pers.KnifeSprintChance) continue;
-            if (NearestEnemy(units, u.IsCt, u.Pos) <= KnifeContactRange(st.Tier)) continue;
-            float sprint = st.Tier switch
-            {
-                RankTier.Low => Between(6.0, 9.0), // sometimes far too long
-                RankTier.Mid => Between(3.5, 5.5),
-                _ => Between(4.5, 6.5)
-            };
+            bool tiltedKnife = HasTemperAct(u.Slot, TemperAct.KnifeOut);
+            if (!tiltedKnife && _rng.NextDouble() >= st.Pers.KnifeSprintChance) continue;
+            float range = tiltedKnife ? Math.Min(KnifeContactRange(st.Tier), 420f) : KnifeContactRange(st.Tier);
+            if (NearestKnownEnemy(u, now) <= range) continue;
+            // Measured in matchmaking demos: the middle half of the players keeps it out for 5 to 10 seconds, above 18,000 for 6 to 12.
+            float sprint = tiltedKnife ? Between(8.0, 13.0) : st.Tier is RankTier.Low or RankTier.Mid ? Between(5.0, 10.0) : Between(6.0, 12.0);
             if (!LockWeapon(st, LockTarget.Slot3, ArbPriority.Tactics, OwnKnife, sprint, () => ReleaseKnife(st, rearm: false))) continue;
             st.KnifeLocked = true;
             st.KnifeUntil = now + sprint;
+            // The game's own bots hold the walk key as long as they have a knife in the hand (130 instead of 250 units per second).
+            try { st.KnifeRunId = _api!.StartUsercmdSuppression(st.Slot, InSpeed); }
+            catch (Exception ex) { WarnApi("StartUsercmdSuppression/Knife", st.Slot, ex); }
         }
     }
 
@@ -2137,7 +2300,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             if (dist < SmokeInsideDist) continue;
 
             double tierMul = st.Tier switch { RankTier.Low => 1.4, RankTier.Mid => 1.1, RankTier.High => 0.85, _ => 0.75 };
-            double push = Math.Clamp(st.Pers.SmokePushChance * tierMul + st.FunSmokePush, 0.02, 0.95);
+            double push = Math.Clamp(st.Pers.SmokePushChance * tierMul + st.FunSmokePush + st.TemperSmokePush, 0.02, 0.95);
             if (_rng.NextDouble() < push) continue;
 
             float wait = Math.Min(Between(3.5, 7.5), timeLeft);
@@ -2167,7 +2330,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         // A fake is for somebody who might be listening. Nobody fakes while an enemy is right in front of him.
         if (planter.PlayerPawn.Value?.Bot?.IsEnemyVisible == true) return HookResult.Continue;
-        bool suspects = KnownAt(isCt: false, SiteNear(pos, 2500f), now) > 0;
+        bool suspects = KnownAt(planter.Slot, isCt: false, SiteNear(pos, 2500f), now) > 0;
 
         double chance = st.Tier switch { RankTier.Low => 0.04, RankTier.Mid => 0.13, RankTier.High => 0.20, _ => 0.24 };
         if (suspects) chance *= 2.0;
@@ -2211,55 +2374,34 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         if (!IsEnabled || _api == null || !_bombPlanted) return HookResult.Continue;
         var defuser = @event.Userid;
-        if (defuser == null || !defuser.IsValid || !defuser.IsBot || !_round.TryGetValue(defuser.Slot, out var st))
+        if (defuser is { IsValid: true }) WakeAfterplant(defuser);
+        if (defuser is not { IsValid: true }) return HookResult.Continue;
+        if (!defuser.IsBot || defuser.HasBeenControlledByPlayerThisRound)
+        {
+            ClearDefuse();
             return HookResult.Continue;
+        }
+        if (!_round.TryGetValue(defuser.Slot, out var st)) return HookResult.Continue;
 
         float now = Server.CurrentTime;
-        var units = _cachedUnits.Count > 0 ? _cachedUnits : Snapshot();
-        int tAlive = units.Count(u => !u.IsCt);
-        if (tAlive == 0) return HookResult.Continue;
-
+        AssignDefuse(defuser, st, now);
+        int attempt = ++_defuseAttempt;
+        Log($"defuse begin slot={st.Slot} kit={@event.Haskit} left={C4TimeLeft(now):0.0}");
         float c4Left = C4TimeLeft(now);
-        float needed = @event.Haskit ? 5.0f : 10.0f;
+        float needed = DefuseRules.Duration(@event.Haskit);
         ReserveObjective(st, needed + 0.3f);
-
-        // Time is tight: commit and stick the defuse, never fake!
-        if (c4Left < needed + 4.5f)
+        bool suspects = Utilities.GetPlayers().Any(p => p.IsValid && p.PawnIsAlive && p.Team == CsTeam.Terrorist)
+            && PositionOf(defuser) is { } pos
+            && defuser.PlayerPawn.Value?.Bot?.IsEnemyVisible != true
+            && KnownAt(defuser.Slot, isCt: true, SiteNear(pos, 2500f), now) > 0;
+        double chance = st.FakeDefusesDone == 0 && _defuseUse == 0
+            ? DefuseRules.FakeChance(suspects, c4Left, @event.Haskit, (int)st.Tier) : 0;
+        if (chance == 0 || !Roll(chance, st.Pers.FakePlayScale))
         {
             if (!st.StickCalled)
             {
                 st.StickCalled = true;
-                CommsDefuse(defuser, @event.Haskit, tight: true);
-            }
-            return HookResult.Continue;
-        }
-
-        int maxFakes = st.Tier is RankTier.High or RankTier.Pro ? 2 : 1;
-        if (st.FakeDefusesDone >= maxFakes)
-        {
-            if (!st.StickCalled)
-            {
-                st.StickCalled = true;
-                CommsDefuse(defuser, @event.Haskit, tight: false);
-            }
-            return HookResult.Continue;
-        }
-
-        if (PositionOf(defuser) is not { } pos) return HookResult.Continue;
-        if (defuser.PlayerPawn.Value?.Bot?.IsEnemyVisible == true) return HookResult.Continue;
-        bool suspects = KnownAt(isCt: true, SiteNear(pos, 2500f), now) > 0;
-
-        // Somebody is alive and could be anywhere: the tap of the bomb is there to make him show up.
-        double chance = st.Tier switch { RankTier.Low => 0.22, RankTier.Mid => 0.45, RankTier.High => 0.58, _ => 0.66 };
-        if (suspects) chance += 0.12;
-        if (_ctClutchActive) chance += 0.18;
-        if (st.FakeDefusesDone > 0) chance *= 0.45;
-        if (!Roll(Math.Min(chance, 0.85), st.Pers.FakePlayScale))
-        {
-            if (!st.StickCalled)
-            {
-                st.StickCalled = true;
-                CommsDefuse(defuser, @event.Haskit, tight: false);
+                CommsDefuse(defuser, @event.Haskit, tight: c4Left < needed + 4.5f);
             }
             return HookResult.Continue;
         }
@@ -2272,11 +2414,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         AddTimer(tapDur, () =>
         {
-            if (gen != _roundGen || !_bombPlanted || _api == null) return;
+            if (gen != _roundGen || attempt != _defuseAttempt || !_bombPlanted || _api == null) return;
             if (!_round.TryGetValue(slot, out var s)) return;
             var bot = Utilities.GetPlayerFromSlot(slot);
             if (bot == null || !bot.IsValid || !bot.IsBot || bot.UserId != userId || !bot.PawnIsAlive) return;
-            if (bot.HasBeenControlledByPlayerThisRound) return;
+            if (bot.HasBeenControlledByPlayerThisRound || bot.PlayerPawn.Value?.IsDefusing != true) return;
 
             ReleaseObjective(slot);
             float hold = Between(2.0, 3.2);
@@ -2319,7 +2461,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (!BurstWeapons.Contains(wName) || weapon.Clip1 < 6) return HookResult.Continue;
         if (PositionOf(bot) is not { } pos || _cachedUnits.Count == 0) return HookResult.Continue;
 
-        float enemy = NearestEnemy(_cachedUnits, st.IsCt, pos);
+        float enemy = EngagedEnemy(st, bot, pos, now);
         if (enemy is < 280f or > 980f) return HookResult.Continue;
 
         double chance = st.Tier switch { RankTier.Mid => 0.12, RankTier.High => 0.26, _ => 0.36 };
@@ -2338,10 +2480,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             var b = Utilities.GetPlayerFromSlot(slot);
             if (b == null || !b.IsValid || !b.IsBot || b.UserId != userId || !b.PawnIsAlive || b.HasBeenControlledByPlayerThisRound) return;
 
-            if (s.KnifeLocked || !LockWeapon(s, LockTarget.Slot3, ArbPriority.Combat, OwnReload, 0.1f, () => ReleaseReloadLock(s, rearm: true))) return;
+            float qSwitch = Between(0.14, 0.24); // realistic human 3->1 quick-switch
+            if (s.KnifeLocked || !LockWeapon(s, LockTarget.Slot3, ArbPriority.Combat, OwnReload, qSwitch + 0.04f, () => ReleaseReloadLock(s, rearm: true))) return;
             s.ReloadCancelLocked = true;
 
-            AddTimer(0.08f, () =>
+            AddTimer(qSwitch, () =>
             {
                 if (gen != _roundGen || _api == null || !_round.TryGetValue(slot, out var s2)) return;
                 if (!s2.ReloadCancelLocked) return; // already released by hurt/death/takeover
@@ -2416,7 +2559,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         st.NextAntiFlashAt = now + 4.5f;
 
         // Higher ranks react to being full-blinded by tucking/ducking into cover instead of standing still.
-        double reactChance = st.Tier switch { RankTier.Low => 0.10, RankTier.Mid => 0.40, RankTier.High => 0.72, _ => 0.88 };
+        double reactChance = st.TierIn(Skill.Utility) switch { RankTier.Low => 0.10, RankTier.Mid => 0.40, RankTier.High => 0.72, _ => 0.88 };
         if (_rng.NextDouble() < reactChance && CanStep(victim))
         {
             ReleaseHold(st);
@@ -2449,34 +2592,6 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         else if (Vector3.Distance(_contactPos, pos) < 900f) _contactPos = (_contactPos + pos) / 2f;
     }
 
-    private void ReactToFirstContact(List<Unit> units, float now)
-    {
-        // Second event or a short delay: nobody rotates on the very first bullet.
-        if (_contactHandled || _contactCount == 0 || (_contactCount < 2 && now - _contactFirstAt < 1.2f)) return;
-        _contactHandled = true;
-        if (_bombPlanted) return;
-
-        foreach (var u in units)
-        {
-            if (!u.IsCt || !_round.TryGetValue(u.Slot, out var st)) continue;
-            if (Vector3.Distance(u.Pos, _contactPos) <= FarFromContactDist) continue;
-
-            if (_rng.NextDouble() < st.Pers.StubbornAnchorChance)
-            {
-                st.Stubborn = true;
-                RefreshProfile(st, "stubborn anchor");
-                continue;
-            }
-            double tierMul = st.Tier switch { RankTier.Low => 1.6, RankTier.Mid => 1.2, RankTier.High => 0.5, _ => 0.25 };
-            double tacticMul = _funCt == null && _curCtTactic is "Gamble_Stack" or "Heavy_Anchor" ? 0.35 : 1.0;
-            if (_rng.NextDouble() >= Math.Clamp(st.Pers.OverRotateChance * tierMul * tacticMul, 0.0, 0.9)) continue;
-            st.RotateUntil = now + (st.Tier is RankTier.Low or RankTier.Mid ? Between(12, 18) : Between(7, 11));
-            RefreshProfile(st, "over-rotation");
-            RotateTo(u.Ctrl, _contactPos);
-            CommsRotate(u.Ctrl, PlaceNameNear(_contactPos, units));
-        }
-    }
-
     // ---- push abort ----
 
     private void ConsiderPushAbort(int victimSlot, Vector3 deathPos)
@@ -2484,11 +2599,11 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         float now = Server.CurrentTime;
         bool cluster = _tDeaths.Any(d => now - d.At <= 14f && Vector3.Distance(d.Pos, deathPos) < 950f);
         _tDeaths.Add((now, deathPos));
-        if (!cluster || _abortRolled || _bombPlanted) return;
+        if (!cluster || _abortRolled || _bombPlanted || !_plans[0].Called) return; // nobody can call off what nobody called
         _abortRolled = true;
 
         var units = Snapshot().Where(u => u.Slot != victimSlot).ToList();
-        var listeners = units.Where(u => !u.IsCt && _round.TryGetValue(u.Slot, out var s) && !s.Pers.IgnoresTeamCalls).ToList();
+        var listeners = units.Where(u => !u.IsCt && _round.TryGetValue(u.Slot, out var s) && !s.Pers.IgnoresTeamCalls && !HasTemperAct(u.Slot, TemperAct.SoloPush)).ToList();
         if (listeners.Count == 0) return;
 
         double chance = _tTier switch { RankTier.Low => 0.10, RankTier.Mid => 0.35, _ => 0.65 };
@@ -2502,7 +2617,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             st.AbortUntil = now + Between(10, 14);
             RefreshProfile(st, "push abort");
             // Never freeze somebody who is already in a duel.
-            if (NearestEnemy(units, u.IsCt, u.Pos) > SaveEnemyDist) StartHold(st, HoldKind.Abort, 1.5f, SaveEnemyDist, walk: false);
+            if (NearestKnownEnemy(u, now) > SaveEnemyDist) StartHold(st, HoldKind.Abort, 1.5f, SaveEnemyDist, walk: false);
         }
         CommsAbort(deathPos, units);
         var plan = _plans[0];
@@ -2515,6 +2630,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     {
         if (!IsEnabled || _bombPlanted) return HookResult.Continue;
         _bombPlanted = true;
+        _defuseResolved = false;
         _bombPlantedAt = Server.CurrentTime;
         _bombPos = PositionOf(@event.Userid);
         DropGoals(isCt: false);
@@ -2522,6 +2638,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         CommsBombPlanted(@event);
         _econ.NotePlant();
         SupersedeOrdersByPlant(@event.Userid);
+        TakeAfterplant();
 
         foreach (var u in Snapshot())
         {
@@ -2532,7 +2649,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
             // Everything is relative to the bot's own profile. Ego players keep playing their own game.
             if (!st.Pers.IgnoresTeamCalls)
             {
-                st.Stubborn = false;
+                if (!HasTemperAct(st.Slot, TemperAct.NoRotate)) st.Stubborn = false;
                 bool coordinated = st.Rank.Skill >= 65f;
                 bool passiveRetake = st.IsCt && _funCt == null && _curCtTactic == "Passive_Retake";
                 if (st.IsCt)
@@ -2592,7 +2709,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (_round.Count == 0) return HookResult.Continue;
         var victim = @event.Userid;
         if (victim == null || !victim.IsValid) return HookResult.Continue;
+        ForgetDefuser(victim);
         if (_round.TryGetValue(victim.Slot, out var st)) ReleaseAll(st);
+        ForgetView(victim.Slot);
 
         var attacker = @event.Attacker;
         float now = Server.CurrentTime;
@@ -2666,21 +2785,23 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         st.Shots = now - st.LastShotAt < 0.35f ? st.Shots + 1 : 1;
         st.LastShotAt = now;
+        float enemyDist = PositionOf(shooter) is { } firePos ? EngagedEnemy(st, shooter, firePos, now) : float.MaxValue;
         if (st.Shots == 1)
         {
             st.BurstWeapon = BurstWeaponOf(shooter, ShortName(@event.Weapon));
-            st.BurstCap = RollBurstCap(st);
-            st.CrouchBullet = _rng.Next(2, Math.Clamp(st.BurstCap, 2, 4) + 1); // one crouch roll per burst
+            st.BurstCap = RollBurstCap(st, enemyDist);
+            var crouchRange = MistakeRules.CrouchBulletRange(st.Skills.EloOf(Skill.Movement), st.BurstCap);
+            st.CrouchBullet = _rng.Next(crouchRange.Min, crouchRange.MaxExclusive); // delayed crouch roll per burst
         }
-        if (st.Shots == st.CrouchBullet && now >= st.NextCrouchAt && PositionOf(shooter) is { } firePos
-            && NearestEnemy(_cachedUnits, st.IsCt, firePos) is > CrouchMinEnemyDist and < CrouchMaxEnemyDist)
+        if (st.Shots == st.CrouchBullet && now >= st.NextCrouchAt
+            && enemyDist is > CrouchMinEnemyDist and < CrouchMaxEnemyDist)
             TryCrouch(st, shooter, now);
         if (st.Shots < st.BurstCap) return HookResult.Continue;
 
         st.Shots = 0;
         if (PositionOf(shooter) is not { } pos) return HookResult.Continue;
-        // Point blank everybody holds the trigger. Uses 0.4s cached positions to avoid per-shot entity scans.
-        if (_cachedUnits.Count > 0 && NearestEnemy(_cachedUnits, st.IsCt, pos) < BurstMinEnemyDist) return HookResult.Continue;
+        // Point blank everybody holds the trigger.
+        if (EngagedEnemy(st, shooter, pos, now) < BurstMinEnemyDist) return HookResult.Continue;
         float pause = RollBurstPause(st);
         if (!_arbiter.TryAcquire(st.Slot, BotResource.Fire, ArbPriority.Combat, OwnBurst, pause, now)) return HookResult.Continue;
         bool paused = false;
@@ -2718,15 +2839,25 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         var attacker = hit.Attacker;
         if (attacker == null || !attacker.IsValid || attacker.Team == victim.Team) return;
         if (hit.Weapon is "inferno" or "molotov" or "incgrenade" or "hegrenade") return;
-        if (ActiveWeapon(victim) is { } gun && BurstWeapons.Contains(gun)) TryCrouch(st, victim, now);
+        if (st.Shots > 1 && now - st.LastShotAt < 0.5f && ActiveWeapon(victim) is { } gun && BurstWeapons.Contains(gun)) TryCrouch(st, victim, now);
     }
 
     private void TryCrouch(BotRoundState st, CCSPlayerController bot, float now, ArbPriority priority = ArbPriority.Combat)
     {
         if (_api == null || st.Hold != HoldKind.None || now < st.NextCrouchAt) return;
-        double chance = st.Tier switch { RankTier.Low => 0.08, RankTier.Mid => 0.24, RankTier.High => 0.38, _ => 0.46 };
-        if (!Roll(chance, st.Pers.CrouchDuelScale) || !CanStep(bot)) return;
+        double chance = MistakeRules.CrouchChance(st.Skills.EloOf(Skill.Movement));
+        if (!CanStep(bot) || bot.PlayerPawn.Value is not { IsValid: true } pawn) return;
+        if (!MistakeRules.CanAddDuelCrouch(pawn.AbsVelocity.X, pawn.AbsVelocity.Y,
+            st.StrafeHandle != 0 || st.BrakeHandle != 0, priority == ArbPriority.EmergencyReflex)) return;
+        // Incoming hits and outgoing bullets share one decision window.
+        if (!MistakeRules.TryCrouchRoll(now, st.NextCrouchAt, Roll(chance, st.Pers.CrouchDuelScale), out float retryAt))
+        {
+            st.NextCrouchAt = retryAt;
+            return;
+        }
 
+        // A denied movement request or failed injection also consumes this decision.
+        st.NextCrouchAt = now + 0.5f;
         if (!_arbiter.CanAcquire(st.Slot, BotResource.Movement, priority, now)) return;
         ReleaseSideStep(st);
         float hold = Between(0.35, 0.68);
@@ -2759,7 +2890,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
     private void TryStrafe(BotRoundState st, CCSPlayerController bot, float pause, float now)
     {
         if (st.Hold != HoldKind.None || st.StrafeHandle != 0 || now < st.CrouchUntil || now < st.NextStrafeAt) return;
-        double chance = st.Tier switch { RankTier.Low => 0.06, RankTier.Mid => 0.26, RankTier.High => 0.55, _ => 0.75 };
+        double chance = st.TierIn(Skill.Movement) switch { RankTier.Low => 0.06, RankTier.Mid => 0.26, RankTier.High => 0.55, _ => 0.75 };
         if (CycleOf(st.BurstWeapon).Smg) chance = Math.Min(0.9, chance * 1.3); // SMGs are fired on the move
         if (!Roll(chance, st.Pers.StrafeDuelScale) || !CanStep(bot)) return;
 
@@ -2778,10 +2909,10 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         if (ActiveWeapon(u.Ctrl) is not { } gun || !IsKnownWeapon(gun)) return;
 
         // 1. Wide swing: aggressive entries/riflers break defender crosshair placement with a wider counter-strafed swing.
-        if (enemy is >= 360f and <= 740f && now >= st.NextWideSwingAt && st.Tier != RankTier.Low
+        if (enemy is >= 360f and <= 740f && now >= st.NextWideSwingAt && st.TierIn(Skill.Movement) != RankTier.Low
             && (st.Pers.Style == "aggressive" || st.Pers.Role == "entry" || st.BaseAgg >= 68f))
         {
-            double swingChance = st.Tier switch { RankTier.Mid => 0.08, RankTier.High => 0.16, _ => 0.24 };
+            double swingChance = st.TierIn(Skill.Movement) switch { RankTier.Mid => 0.08, RankTier.High => 0.16, _ => 0.24 };
             if (Roll(swingChance, st.Pers.StrafeDuelScale))
             {
                 float dir = _rng.Next(2) == 0 ? 1f : -1f;
@@ -2798,7 +2929,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         // 2. Shoulder jiggle: quick A-D info/AWP-bait peek at choke range.
         if (enemy is < JiggleMinEnemyDist or > JiggleMaxEnemyDist || now < st.NextJiggleAt) return;
-        double chance = st.Tier switch
+        double chance = st.TierIn(Skill.Movement) switch
         {
             RankTier.Low => 0.0,
             RankTier.Mid => st.Pers.AggressionDelta >= 15f && st.Pers.Role is "entry" or "rifler" ? 0.06 : 0.0,
@@ -2882,8 +3013,9 @@ public sealed partial class HumanBotsPlugin : BasePlugin
         catch { return ""; }
     }
 
-    private static string PlaceNameNear(Vector3 pos, List<Unit> units)
+    private string PlaceNameNear(Vector3 pos, List<Unit> units)
     {
+        if (_placeCells.TryGetValue(CellOf(pos), out var learned)) return learned;
         Unit? closest = null;
         float best = 650f;
         foreach (var u in units)
@@ -3071,6 +3203,7 @@ public sealed partial class HumanBotsPlugin : BasePlugin
 
         // Explicit nulls in the JSON overwrite the property defaults.
         p.Name = string.IsNullOrWhiteSpace(p.Name) ? p.Id : p.Name;
+        p.SkillBias ??= new();
         p.Style ??= "neutral";
         p.Description ??= "";
         p.Temperament = string.IsNullOrWhiteSpace(p.Temperament) ? "team" : p.Temperament.Trim().ToLowerInvariant();

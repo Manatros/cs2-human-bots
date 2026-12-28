@@ -6,17 +6,20 @@
     Downloads are pinned to one version and checked by SHA256. Nothing is written into a Steam folder.
     BotNav.dll      43 KB   github.com/ed0ard/CS2-Bot-Nav          AGPL-3.0
     Pocket TTS       8 MB   github.com/kyutai-labs/pocket-tts      MIT (program), CC-BY-4.0 (model)
-    Voice model   ~650 MB   huggingface.co/kyutai (first start)    voices: see THIRD_PARTY_NOTICES.md
+    Voice model   ~190 MB   huggingface.co/kyutai (first start)    voices: see THIRD_PARTY_NOTICES.md
 .PARAMETER NoVoices
     Skips the AI voices. Bots then use chat and radio commands only.
 .PARAMETER KeepNadeSystem
     Keeps the original NadeSystem of CS2-Bot-Improver instead of HumanNades.
+.PARAMETER KeepBotRandomizer
+    Keeps the original BotRandomizer of CS2-Bot-Improver instead of HumanSkins.
 #>
 [CmdletBinding()]
 param(
     [string]$SandboxDir = '',
     [switch]$NoVoices,
-    [switch]$KeepNadeSystem
+    [switch]$KeepNadeSystem,
+    [switch]$KeepBotRandomizer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +69,25 @@ elseif ($nades -and (Test-Path -LiteralPath $nadeDir)) {
 }
 else { Write-Warning 'HumanNades not installed: NadeSystem of CS2-Bot-Improver or the HumanNades folder is missing.' }
 
+# HumanSkins replaces BotRandomizer with rank-weighted inventories (AGPL-3.0 fork).
+$skins = @((Join-Path $repoRoot 'HumanSkins'), (Join-Path $repoRoot 'dist\HumanSkins')) |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'BotRandomizer.dll') } | Select-Object -First 1
+$skinDir = Join-Path $plugins 'BotRandomizer'
+if ($KeepBotRandomizer) { Write-Host 'Kept the original BotRandomizer.' }
+elseif ($skins -and (Test-Path -LiteralPath $skinDir)) {
+    foreach ($file in Get-ChildItem -LiteralPath $skins -File) {
+        $target = Join-Path $skinDir $file.Name
+        if (Test-Path -LiteralPath $target) {
+            $backup = Join-Path $skinDir 'BotRandomizer.dll.original'
+            if ($file.Name -eq 'BotRandomizer.dll' -and -not (Test-Path -LiteralPath (Join-Path $skinDir 'HUMANSKINS'))) { Copy-Item -LiteralPath $target -Destination $backup -Force }
+            Remove-Item -LiteralPath $target -Force
+        }
+        Copy-Item -LiteralPath $file.FullName -Destination $target
+    }
+    Write-Host 'Installed HumanSkins.' -ForegroundColor Green
+}
+else { Write-Warning 'HumanSkins not installed: BotRandomizer of CS2-Bot-Improver or the HumanSkins folder is missing.' }
+
 try {
     Save-Pinned 'https://github.com/ed0ard/CS2-Bot-Nav/releases/download/v1.2.0/BotNav.dll' '65412357f91de3dfcd48cb9b3282e8a48fda586e4581c594f8f03b15f49a6604' (Join-Path $plugins 'BotNav\BotNav.dll')
     Write-Host 'Installed BotNav 1.2.0.' -ForegroundColor Green
@@ -87,7 +109,7 @@ try {
         Get-ChildItem -LiteralPath $found.DirectoryName | Move-Item -Destination (Split-Path -Parent $exe) -Force
         Remove-Item -LiteralPath $unpack -Recurse -Force
     }
-    Write-Host 'Loading the voice model and all voices once (about 650 MB on the first run)...'
+    Write-Host 'Loading the voice model and all voices once (about 190 MB on the first run)...'
     & (Join-Path $PSScriptRoot 'voice_server.ps1') -Start -LoadVoices -SandboxDir $SandboxDir
     & (Join-Path $PSScriptRoot 'voice_server.ps1') -Stop
     Write-Host 'Installed the AI voices.' -ForegroundColor Green

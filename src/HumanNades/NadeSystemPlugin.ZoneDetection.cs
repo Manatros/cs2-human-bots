@@ -62,6 +62,9 @@ public partial class NadeSystemPlugin : BasePlugin
 
             if (!bot.PawnIsAlive) continue;
             if (_replayBots.Contains((uint)bot.Index)) continue;
+            if (pawn.IsDefusing || _plantingBots.Contains((uint)bot.Index)
+                || pawn.ActualMoveType == MoveType_t.MOVETYPE_LADDER
+                || pawn.BlindUntilTime > Server.CurrentTime) continue;
 
             var pos = pawn.AbsOrigin;
             if (pos == null) continue;
@@ -80,22 +83,11 @@ public partial class NadeSystemPlugin : BasePlugin
                 float dx = pos.X - g.ZoneX;
                 float dy = pos.Y - g.ZoneY;
                 float dz = pos.Z+ viewOffsetZ - g.ProjectilePosition.Z;
-                // DECOY: handled entirely here, bypasses all other checks
-                if (gtype == "decoy")
-                {
-                    if (_botNadesMode == "off") continue;
-                    if (IsOnCooldown(g.Id)) continue;
-                    if (dx * dx + dy * dy > 200f * 200f) continue;
-                    if (MathF.Abs(dz) > 85f) continue;
-                    RegisterCooldown(g.Id, "decoy");
-                    SpawnProjectile(bot, g);
-                    // No _replayBots, no IncrementCount, no money deduction
-                    break;
-                }
-                // Not DECOY
+                // Strict human parity: skip magic non-detonating decoy loop completely.
+                if (gtype == "decoy") continue;
+                // Bot must stand within tight hand-throw radius of the lineup spot (using actual ViewOffset.Z for crouch parity).
                 if (dx * dx + dy * dy > g.ZoneRadius * g.ZoneRadius) continue;
-                // Vertical distance check
-                if (MathF.Abs(dz) > 85f) continue;
+                if (!HumanNadeRules.IsWithinHandRange(pos.X - g.ProjectilePosition.X, pos.Y - g.ProjectilePosition.Y, pos.Z + EyeZOf(pawn) - g.ProjectilePosition.Z)) continue;
                 if (IsOnCooldown(g.Id)) continue;
                 if (gtype is "he" or "molotov" or "flash" && IsOnProbFailCooldown(g.Id)) continue;
                 // Probability attempt cooldown
@@ -115,13 +107,8 @@ public partial class NadeSystemPlugin : BasePlugin
 
                 bool hasLiveEnemy = bot.TeamNum == (int)CsTeam.Terrorist ? hasLiveEnemyT : hasLiveEnemyCT;
                 if (!hasLiveEnemy) continue;
-                // Direction Judge 90°
-                // normal mode/ less mode/ more mode：smoke and flash
-                // max mode：smoke
-                bool doDirectionCheck = _botNadesMode == "normal" || _botNadesMode == "more" || _botNadesMode == "less"
-                    ? (gtype == "smoke" || gtype == "flash")
-                    : (gtype == "smoke");
-                if (doDirectionCheck && !FacesThrowDirection(pawn, g)) continue;
+                // A real player must face the direction they throw for every grenade type.
+                if (!FacesThrowDirection(pawn, g)) continue;
 
                 if (_botNadesMode == "max")
                 {
@@ -132,7 +119,7 @@ public partial class NadeSystemPlugin : BasePlugin
                     if (gtype is "he" or "molotov")
                     {
                         float lx = g.LandingPosition.X, ly = g.LandingPosition.Y, lz = g.LandingPosition.Z;
-                        bool enemyIn400 = KnownNear(bot.TeamNum, g.LandingPosition, 300f) != null;
+                        bool enemyIn400 = KnownNear(bot, g.LandingPosition, 300f) != null;
                         // Throw directly if any enemy is in range
                         if (!enemyIn400) continue;
 

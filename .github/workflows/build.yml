@@ -37,6 +37,12 @@ jobs:
       - name: Build HumanNades (AGPL-3.0 fork of NadeSystem)
         run: dotnet build src/HumanNades/NadeSystem.csproj -c Release -o dist/HumanNades
 
+      - name: Build HumanSkins (AGPL-3.0 fork of BotRandomizer)
+        run: dotnet build src/HumanSkins/BotRandomizer.csproj -c Release -o dist/HumanSkins
+
+      - name: Run SkinTests
+        run: dotnet run --project tests/SkinTests/SkinTests.csproj -c Release
+
       - name: Assert the BotControllerApi stub is not in the release output
         run: |
           test -f dist/HumanBots/HumanBots.dll
@@ -75,7 +81,7 @@ jobs:
               r'(?<![\\\w*)\]])' + r'\\{2}[A-Za-z][\w-]+\\[A-Za-z][\w$-]+',
           ]))
           files = subprocess.check_output(['git', 'ls-files', '-z'], text=True).split('\0')
-          files = [f for f in files if f] + ['dist/HumanBots/HumanBots.dll', 'dist/HumanNades/NadeSystem.dll']
+          files = [f for f in files if f] + ['dist/HumanBots/HumanBots.dll', 'dist/HumanNades/NadeSystem.dll', 'dist/HumanSkins/BotRandomizer.dll']
           bad = []
           for name in files:
               data = pathlib.Path(name).read_bytes()
@@ -94,13 +100,20 @@ jobs:
         run: |
           ref="${GITHUB_REF_NAME//\//-}"
           stage="$RUNNER_TEMP/package"
-          mkdir -p "$stage/HumanBots" "$stage/HumanNades" "$stage/installer" "$stage/launcher" "$stage/tools/llm_igl"
+          mkdir -p "$stage/HumanBots" "$stage/HumanNades" "$stage/HumanSkins" "$stage/installer" "$stage/launcher" "$stage/tools/llm_igl"
           cp -r dist/HumanBots/HumanBots.dll dist/HumanBots/personalities.json dist/HumanBots/dialogue "$stage/HumanBots/"
-          cp dist/HumanBots/voices.json dist/HumanBots/places.json dist/HumanBots/Concentus.dll dist/HumanBots/Concentus.LICENSE.txt "$stage/HumanBots/"
-          cp -r dist/HumanBots/translations "$stage/HumanBots/"
+          cp dist/HumanBots/voices.json dist/HumanBots/voicebank.json dist/HumanBots/places.json dist/HumanBots/Concentus.dll dist/HumanBots/Concentus.LICENSE.txt "$stage/HumanBots/"
+          cp -r dist/HumanBots/translations dist/HumanBots/setups dist/HumanBots/angles "$stage/HumanBots/"
           cp dist/HumanNades/NadeSystem.dll dist/HumanNades/HUMANNADES dist/HumanNades/LICENSE dist/HumanNades/CHANGES.md "$stage/HumanNades/"
           mkdir -p "$stage/HumanNades/source"
           cp src/HumanNades/*.cs src/HumanNades/NadeSystem.csproj "$stage/HumanNades/source/"
+          # The project links this file from ../Shared, so it has to lie next to "source".
+          mkdir -p "$stage/HumanNades/Shared" && cp src/Shared/*.cs "$stage/HumanNades/Shared/"
+          cp dist/HumanSkins/BotRandomizer.dll dist/HumanSkins/HUMANSKINS dist/HumanSkins/LICENSE dist/HumanSkins/CHANGES.md dist/HumanSkins/README.md dist/HumanSkins/NOTICE-cs2-lib.txt "$stage/HumanSkins/"
+          cp dist/HumanSkins/cosmetic_catalog.json dist/HumanSkins/charm_placements.json dist/HumanSkins/skin_ranks.json dist/HumanSkins/skin_prices.json dist/HumanSkins/skin_names.json "$stage/HumanSkins/"
+          mkdir -p "$stage/HumanSkins/source/Cosmetics"
+          cp src/HumanSkins/*.cs src/HumanSkins/BotRandomizer.csproj "$stage/HumanSkins/source/"
+          cp src/HumanSkins/Cosmetics/*.cs "$stage/HumanSkins/source/Cosmetics/"
           cp -r docs "$stage/docs"
           cp installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_extras.ps1 installer/voice_server.ps1 installer/install_server.sh "$stage/installer/"
           cp launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json "$stage/launcher/"
@@ -127,9 +140,10 @@ jobs:
             exit 1
           fi
           for entry in HumanBots/HumanBots.dll HumanBots/personalities.json HumanBots/translations/de.json \
-              HumanBots/dialogue/tactical.en.json HumanBots/dialogue/banter.en.json HumanBots/dialogue/calls.en.json \
-              HumanBots/voices.json HumanBots/places.json HumanBots/Concentus.dll \
-              HumanNades/NadeSystem.dll HumanNades/HUMANNADES HumanNades/LICENSE HumanNades/source/NadeSystem.csproj \
+              HumanBots/dialogue/tactical.en.json HumanBots/dialogue/banter.en.json HumanBots/dialogue/calls.en.json HumanBots/dialogue/temper.en.json \
+              HumanBots/voices.json HumanBots/places.json HumanBots/Concentus.dll HumanBots/setups/de_mirage.json HumanBots/angles/de_mirage.json HumanBots/voicebank.json \
+              HumanNades/NadeSystem.dll HumanNades/HUMANNADES HumanNades/LICENSE HumanNades/source/NadeSystem.csproj HumanNades/Shared/CostMeter.cs HumanNades/Shared/WarmUp.cs \
+              HumanSkins/BotRandomizer.dll HumanSkins/HUMANSKINS HumanSkins/LICENSE HumanSkins/skin_ranks.json HumanSkins/source/BotRandomizer.csproj \
               installer/install_extras.ps1 installer/voice_server.ps1 \
               installer/install_sandbox.ps1 installer/launch_offline.ps1 installer/install_server.sh \
               launcher/HumanBotsLauncher.ps1 launcher/Launch-HumanBots.bat launcher/translations.json \

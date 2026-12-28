@@ -10,9 +10,11 @@
 .PARAMETER BotImproverDir
     Unpacked CS2-Bot-Improver release (the folder that contains "addons", or a parent "csgo"/"game\csgo").
 .PARAMETER NoVoices
-    Skips the download of the AI voices (about 650 MB).
+    Skips the download of the AI voices (about 190 MB).
 .PARAMETER KeepNadeSystem
     Keeps the original NadeSystem instead of HumanNades.
+.PARAMETER KeepBotRandomizer
+    Keeps the original BotRandomizer instead of HumanSkins.
 #>
 [CmdletBinding()]
 param(
@@ -20,7 +22,8 @@ param(
     [string]$SandboxDir = (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\sandbox'),
     [string]$BotImproverDir,
     [switch]$NoVoices,
-    [switch]$KeepNadeSystem
+    [switch]$KeepNadeSystem,
+    [switch]$KeepBotRandomizer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -219,7 +222,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $env:LOCALAPPDATA 'cs2-huma
 $meta | Set-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\sandbox.json') -Encoding UTF8
 
 if (Test-Path -LiteralPath (Join-Path $csgo 'addons\counterstrikesharp\plugins')) {
-    & (Join-Path $PSScriptRoot 'install_extras.ps1') -SandboxDir $SandboxDir -NoVoices:$NoVoices -KeepNadeSystem:$KeepNadeSystem
+    & (Join-Path $PSScriptRoot 'install_extras.ps1') -SandboxDir $SandboxDir -NoVoices:$NoVoices -KeepNadeSystem:$KeepNadeSystem -KeepBotRandomizer:$KeepBotRandomizer
 }
 
 Write-Host ''
@@ -232,8 +235,12 @@ $checks = [ordered]@{
     'personalities.json'              = 'addons\counterstrikesharp\plugins\HumanBots\personalities.json'
     'translations'                    = 'addons\counterstrikesharp\plugins\HumanBots\translations\de.json'
     'dialogue'                        = 'addons\counterstrikesharp\plugins\HumanBots\dialogue\tactical.en.json'
+    'setups'                          = 'addons\counterstrikesharp\plugins\HumanBots\setups\de_mirage.json'
+    'angles'                          = 'addons\counterstrikesharp\plugins\HumanBots\angles\de_mirage.json'
+    'voicebank.json'                  = 'addons\counterstrikesharp\plugins\HumanBots\voicebank.json'
     'BotNav (bots follow site calls)' = 'addons\counterstrikesharp\plugins\BotNav\BotNav.dll'
     'HumanNades'                      = 'addons\counterstrikesharp\plugins\NadeSystem\HUMANNADES'
+    'HumanSkins'                      = 'addons\counterstrikesharp\plugins\BotRandomizer\HUMANSKINS'
 }
 $missing = 0
 foreach ($name in $checks.Keys) {

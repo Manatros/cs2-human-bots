@@ -41,7 +41,8 @@ public sealed partial class HumanBotsPlugin
         public readonly bool[] Contact = new bool[2];
         public readonly bool[] ContactUnseen = new bool[2];
         public readonly bool[] Eco = new bool[2];
-        public readonly bool[] EcoCalled = new bool[2];
+        public readonly Dictionary<int, (int? UserId, int Money, int Armor)> BuyStart = new();
+        public readonly TeamBuy?[] BuyIntent = new TeamBuy?[2];
         public readonly int[] PlanCaller = [-1, -1];
         public readonly int[] Dissenter = [-1, -1];
         public readonly int[] Start = new int[2];
@@ -115,16 +116,17 @@ public sealed partial class HumanBotsPlugin
         }
         catch (Exception ex) { Log($"ERROR dialogue engine not available, bots stay quiet: {ex.Message}"); return; }
 
-        RegisterEventHandler<EventBombDropped>(OnCommBombDropped);
-        RegisterEventHandler<EventBombPickup>(OnCommBombPickup);
-        RegisterListener<Listeners.OnMapStart>(map => { _commTimer = null; PlaceNames.UseMap(map); }); // STOP_ON_MAPCHANGE already removed it
+        On<EventBombDropped>(OnCommBombDropped);
+        On<EventBombPickup>(OnCommBombPickup);
+        RegisterListener<Listeners.OnMapStart>(map => { _commTimer = null; PlaceNames.UseMap(map); _placeCells.Clear(); }); // STOP_ON_MAPCHANGE already removed it
     }
 
     private void LoadPlaces()
     {
         try { PlaceNames.Load(File.ReadAllText(Path.Combine(ModuleDirectory, "places.json"))); }
         catch (Exception ex) { Log($"WARNING places.json skipped: {ex.Message}"); }
-        PlaceNames.UseMap(Server.MapName);
+        // No map yet when the plugin loads with the server: OnMapStart follows.
+        if (Server.MapName is { Length: > 0 } map) PlaceNames.UseMap(map);
     }
 
     // The reset waits for the next round start, so "gg" can still be said after the match ended.
@@ -133,6 +135,7 @@ public sealed partial class HumanBotsPlugin
     private void CommsForget(int slot)
     {
         _dialogue?.Forget(slot);
+        TemperForget(slot);
         _commSides.Remove(slot);
     }
 
@@ -158,7 +161,7 @@ public sealed partial class HumanBotsPlugin
     private void CommsBeginRound(List<CCSPlayerController> bots)
     {
         if (_dialogue == null) return;
-        _commTimer ??= AddTimer(CommTickInterval, OnCommTick, TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
+        _commTimer ??= AddTimer(CommTickInterval, () => Timed(PerfPart.Dialogue, nameof(OnCommTick), OnCommTick), TimerFlags.REPEAT | TimerFlags.STOP_ON_MAPCHANGE);
 
         var rules = CommGameRules();
         int played = rules?.TotalRoundsPlayed ?? 0;
@@ -167,6 +170,7 @@ public sealed partial class HumanBotsPlugin
         {
             _commResetPending = false;
             _dialogue.ResetMatch();
+            TemperResetMatch();
             Array.Clear(_streaks);
             Array.Clear(_worstDeficit);
             _lastKillPlaces = [new(), new()];
@@ -186,13 +190,19 @@ public sealed partial class HumanBotsPlugin
 
         _dialogue.ChatLevel = _chatLevel;
         _dialogue.AllChatEnabled = _allChatEnabled;
-        _dialogue.BeginRound();
+        CallsBeginRound();
+        TemperBeginRound();
+        foreach (var player in Utilities.GetPlayers())
+            if (CommPlaying(player) && player.PawnIsAlive)
+                _cr.BuyStart[player.Slot] = (player.UserId, Money(player), ReadLoadout(player).Armor);
         foreach (var bot in bots)
         {
             if (!_identities.TryGetValue(bot.Slot, out var id)) continue;
-            _dialogue.Social.Configure(bot.Slot, CommTierOf(id), CommTagsOf(id.Personality), id.Personality.Id == "support_defensive");
+            _dialogue.Social.Configure(bot.Slot, CommTierOf(id), CommTagsOf(id.Personality), id.Personality.Id == "support_defensive",
+                TemperRules.ProfileOf(LevelOf(id)));
             if (ReadLoadout(bot).Primary == "awp") _cr.StartAwp.Add(bot.Slot);
         }
+        _dialogue.BeginRound();
     }
 
     private bool CommIsPistolRound(int roundsPlayed)
@@ -209,6 +219,8 @@ public sealed partial class HumanBotsPlugin
     private void CommsFreezeTime(List<CCSPlayerController> tBots, List<CCSPlayerController> ctBots, TeamBuy? tBuy, TeamBuy? ctBuy)
     {
         if (!CommActive) return;
+        _cr.BuyIntent[SideT] = tBuy;
+        _cr.BuyIntent[SideCt] = ctBuy;
         _cr.BuyCheckAt = Server.CurrentTime + 3.5f; // everybody has bought by then
         if (_cr.Number == 1)
         {
@@ -228,6 +240,7 @@ public sealed partial class HumanBotsPlugin
         _dialogue.GoLive();
         if (!_cr.Active) return;
         _cr.LiveAt = Server.CurrentTime;
+        CommActualBuy();
         Span<Vector3> sum = stackalloc Vector3[2];
         foreach (var u in Snapshot())
         {
@@ -277,7 +290,6 @@ public sealed partial class HumanBotsPlugin
     {
         if (team.Count == 0) return;
         bool isCt = side == SideCt;
-        _cr.Eco[side] = buy is { ShouldEco: true };
         if (fun != null)
         {
             Comm(new DialogueRequest("plan.fun", isCt) { Delay = 0.7f });
@@ -291,7 +303,6 @@ public sealed partial class HumanBotsPlugin
 
         if (buy is { ShouldEco: true })
         {
-            CommEcoPlan(team, side, buy);
             // Poor rounds still need a destination.
             if (!isCt && PlanSituation(tactic) is { } poor) CallSite(poor, 3.0f, StillPlan);
             return;
@@ -316,39 +327,47 @@ public sealed partial class HumanBotsPlugin
         }
     }
 
-    private void CommEcoPlan(List<CCSPlayerController> team, int side, TeamBuy buy)
+    private void CommActualBuy()
     {
-        bool isCt = side == SideCt;
-        // Most of the team buys on low money: that is a force, not an eco with one black sheep.
-        if (buy.EcoBreakers.Count >= Math.Max(3, team.Count - 1)) { Comm(new DialogueRequest("plan.force", isCt) { Delay = 0.7f }); return; }
-
-        Comm(new DialogueRequest("plan.eco", isCt) { Delay = 0.7f, NotId = buy.EcoBreakers.Count > 0 ? buy.EcoBreakers[0] : -1 });
-        if (buy.HeroSlot is { } hero)
+        if (_cr.Pistol || !CommActive) return;
+        List<BuyObservation>[] observed = [new(), new()];
+        foreach (var unit in Snapshot())
         {
-            Comm(new DialogueRequest("eco.hero_buy", isCt)
-            {
-                SpeakerId = hero, Who = Who.Alive, Delay = 2.8f,
-                StillTrue = _ => CommLoadout(hero).Primary == "ak47"
-            }.With(Token.Weapon, "ak"));
-            return;
+            if (!_cr.BuyStart.TryGetValue(unit.Slot, out var start) || start.UserId != unit.Ctrl.UserId) continue;
+            var have = ReadLoadout(unit.Ctrl);
+            observed[unit.IsCt ? SideCt : SideT].Add(new(have.Primary != null,
+                have.Primary is { } gun && Rifles.Contains(gun), have.Armor > start.Armor,
+                Math.Max(0, start.Money - Money(unit.Ctrl))));
         }
-        if (buy.EcoBreakers.Count == 0) return;
-        int breaker = buy.EcoBreakers[0];
-        Comm(new DialogueRequest("strat.eco_broken", isCt)
-        {
-            AboutId = breaker, Delay = 3.2f,
-            StillTrue = r => _cr.EcoCalled[side] && CommBoughtGun(breaker, r)
-        });
-    }
 
-    // "Why are you buying" is only fair if the eco was called and a real gun is in his hands.
-    private bool CommBoughtGun(int slot, DialogueRequest r)
-    {
-        var bot = CommPlayer(slot);
-        if (bot == null) return false;
-        string gun = CommLoadout(slot).Primary ?? (CommHasWeapon(bot, "deagle") ? "deagle" : "");
-        r[Token.Weapon] = WeaponNames.Short(gun);
-        return gun.Length > 0;
+        for (int side = 0; side < 2; side++)
+        {
+            bool isCt = side == SideCt;
+            ActualBuy buy = BuyRules.Classify(observed[side]);
+            _cr.Eco[side] = buy == ActualBuy.Save;
+            string? situation = buy switch
+            {
+                ActualBuy.Save => "plan.eco",
+                ActualBuy.Force => "plan.force",
+                ActualBuy.Full => "plan.full_buy",
+                _ => null
+            };
+            if (situation != null)
+                Comm(new DialogueRequest(situation, isCt) { SpeakerId = CallerFor(isCt) });
+
+            if (_cr.BuyIntent[side] is not { ShouldEco: true } intent) continue;
+            if (intent.HeroSlot is { } hero && CommLoadout(hero).Primary == "ak47")
+                Comm(new DialogueRequest("eco.hero_buy", isCt) { SpeakerId = hero, Who = Who.Alive }
+                    .With(Token.Weapon, "ak"));
+            if (intent.Override is not (BuyOverride.Eco or BuyOverride.Save) || buy != ActualBuy.Unknown) continue;
+            int[] breakers = intent.EcoBreakers.Where(slot => CommLoadout(slot).Primary != null).ToArray();
+            if (breakers.Length != 1) continue;
+            int breaker = breakers[0];
+            var team = GetBots().Where(b => (b.Team == CsTeam.CounterTerrorist) == isCt).Select(b => b.Slot).ToList();
+            _dialogue!.Social.TeamLetDown(TemperCause.EcoBroken, breaker, team, 0f);
+            Comm(new DialogueRequest("strat.eco_broken", isCt) { AboutId = breaker }
+                .With(Token.Weapon, WeaponNames.Short(CommLoadout(breaker).Primary ?? "")));
+        }
     }
 
     private void CommsDrop(CCSPlayerController donor, CCSPlayerController receiver, string gun)
@@ -363,18 +382,13 @@ public sealed partial class HumanBotsPlugin
     private void CommBuyCheck()
     {
         if (_dialogue!.Phase != RoundPhase.Freeze) return;
-        Span<int> alive = stackalloc int[2];
-        Span<int> rifles = stackalloc int[2];
         Span<int> richest = stackalloc int[2];
         CCSPlayerController?[] poorest = new CCSPlayerController?[2];
         foreach (var p in Utilities.GetPlayers())
         {
             if (!CommPlaying(p) || !p.PawnIsAlive) continue;
             int side = p.Team == CsTeam.CounterTerrorist ? SideCt : SideT;
-            alive[side]++;
             var have = ReadLoadout(p);
-            bool rifle = have.Primary is { } gun && Rifles.Contains(gun);
-            if (rifle) rifles[side]++;
             richest[side] = Math.Max(richest[side], Money(p));
             if (!p.IsBot) continue;
             if (have.Primary == "awp" && !_cr.StartAwp.Contains(p.Slot))
@@ -385,11 +399,10 @@ public sealed partial class HumanBotsPlugin
         for (int side = 0; side < 2; side++)
         {
             bool isCt = side == SideCt;
-            if (alive[side] >= 3 && rifles[side] == alive[side] && !_cr.Eco[side])
-                Comm(new DialogueRequest("plan.full_buy", isCt) { Delay = 0.5f });
             if (poorest[side] is not { } poor) continue;
             int slot = poor.Slot;
-            if (!_cr.Eco[side] && richest[side] >= 3700) // enough left for a rifle after buying
+            // _cr.Eco is only known at freeze end, this runs before: the buy intent counts here.
+            if (_cr.BuyIntent[side] is not { ShouldEco: true } && richest[side] >= 3700) // enough left for a rifle after buying
                 Comm(new DialogueRequest("eco.drop_beg", isCt)
                     { SpeakerId = slot, Who = Who.Alive, StillTrue = _ => CommLoadout(slot).Primary == null });
             else if (Money(poor) < 1000)
@@ -424,6 +437,7 @@ public sealed partial class HumanBotsPlugin
             int own = isCt ? _scoreCt : _scoreT, other = isCt ? _scoreT : _scoreCt;
             if (other - own >= 6 && down != null) Comm(new DialogueRequest("tilt.give_up", isCt) { SpeakerId = down.Id, Delay = Later() });
         }
+        if (down != null) Comm(new DialogueRequest("tilt.fed_up", isCt) { SpeakerId = down.Id, Delay = Later() });
         if (down != null) Comm(new DialogueRequest("social.support", isCt) { AboutId = down.Id, Delay = Later() });
         foreach (var a in roster)
         {
@@ -462,6 +476,7 @@ public sealed partial class HumanBotsPlugin
     private void CommsMonitor(List<Unit> units, float now)
     {
         if (!CommActive || _cr.LiveAt <= 0f || _dialogue!.Phase != RoundPhase.Live) return;
+        CommSenses(units, now);
         int t = 0, ct = 0;
         foreach (var u in units)
         {
@@ -609,6 +624,7 @@ public sealed partial class HumanBotsPlugin
         int slot = bot.Slot;
         string weapon = WeaponNames.Short(gun);
         Comm(new DialogueRequest("eco.saving", isCt) { SpeakerId = slot, Who = Who.Alive }.With(Token.Weapon, weapon));
+        _dialogue!.Social.TeamLetDown(TemperCause.MateSaved, slot, CommTeamSlots(isCt, deadOnly: true), 2f);
         bool baiter = _identities.TryGetValue(slot, out var id) && (CommTagsOf(id.Personality) & Persona.Baiter) != 0;
         if (baiter || _rng.NextDouble() < 0.4)
             Comm(new DialogueRequest("strat.save_flame", isCt)
@@ -621,11 +637,12 @@ public sealed partial class HumanBotsPlugin
         _cr.Planted = true;
         _cr.BombDown = false;
         string site = _cr.Site = CommSiteOf(@event);
-        string place = PlaceNameOf(@event.Userid);
         if (CommAlive(isCt: false) >= 2) Comm(new DialogueRequest("bomb.plant_t", false) { Who = Who.Alive }.With(Token.Site, site));
+        // The announcer names no site. Without a CT who can tell, the call is only that the bomb is down.
+        int witness = CommPlantWitness(Server.CurrentTime);
         if (CommAlive(isCt: true) >= 2)
-            Comm(new DialogueRequest("bomb.retake_ct", true) { Who = Who.Alive }.With(Token.Site, site)
-                .With(Token.Place, place.Length > 0 ? place : site.Length > 0 ? $"{site} site" : null));
+            Comm(new DialogueRequest("bomb.retake_ct", true) { SpeakerId = witness, Who = Who.Alive, Unseen = witness < 0 }.With(Token.Site, witness >= 0 ? site : null)
+                .With(Token.Place, witness >= 0 && site.Length > 0 ? $"{site} site" : null));
     }
 
     private static string CommSiteOf(EventBombPlanted @event)
@@ -668,27 +685,29 @@ public sealed partial class HumanBotsPlugin
         _cr.Hits[pair] = _cr.Hits.GetValueOrDefault(pair) + dmg;
 
         if (@event.Health <= 0) return; // the death call says more
-        if (attacker.IsBot && !_cr.Contact[victimCt ? SideT : SideCt] && !CommIsGrenade(@event.Weapon))
-            CommFirstContact(attacker, victim);
-        if (victim.IsBot && !_cr.Contact[victimCt ? SideCt : SideT]) CommFirstContact(victim, attacker);
+        if (attacker.IsBot && !CommIsGrenade(@event.Weapon)) CommFight(attacker, victim);
+        if (victim.IsBot) CommFight(victim, attacker);
     }
 
     // {place} always means the enemy's position. Whoever does not see him gets no place, only lines without one.
-    private void CommFirstContact(CCSPlayerController bot, CCSPlayerController enemy)
+    private void CommFight(CCSPlayerController bot, CCSPlayerController enemy)
     {
         bool isCt = bot.Team == CsTeam.CounterTerrorist;
         int side = isCt ? SideCt : SideT;
-        bool seen = CommSees(bot, enemy);
-        // An unseen shooter is worth one line, but must not use up the call that names a place.
-        if (seen) _cr.Contact[side] = true;
-        else if (_cr.ContactUnseen[side]) return;
-        else _cr.ContactUnseen[side] = true;
-        string? place = seen ? PlaceNameOf(enemy) : null;
-        Comm(new DialogueRequest("info.first_contact", isCt)
+        if (CommSees(bot, enemy))
         {
-            SpeakerId = bot.Slot, Who = Who.Alive, Unseen = !seen,
-            SamePlaceAgain = place is { Length: > 0 } && _lastKillPlaces[isCt ? SideCt : SideT].Contains(place)
-        }.With(Token.Place, place));
+            // The monitor reports every enemy that comes into view. Here only what it did not notice yet.
+            var key = (bot.Slot, enemy.Slot);
+            bool fresh = Server.CurrentTime - _sightAt.GetValueOrDefault(key, -99f) > SightGap;
+            _sightAt[key] = Server.CurrentTime;
+            if (fresh) CommSpot(bot, enemy);
+            return;
+        }
+        // An unseen shooter is worth one line, but must not use up the call that names a place.
+        if (_cr.ContactUnseen[side]) return;
+        _cr.ContactUnseen[side] = true;
+        Comm(new DialogueRequest(_cr.Contact[side] ? "info.contact" : "info.first_contact", isCt)
+            { SpeakerId = bot.Slot, ContactId = enemy.Slot, Who = Who.Alive, Unseen = true });
     }
 
     private void CommsBlind(EventPlayerBlind @event)
@@ -765,8 +784,11 @@ public sealed partial class HumanBotsPlugin
         bool killerCt = !victimCt;
 
         // Killer: multi-kill mood, fakes that worked, a short confirm.
-        if (kills >= 2 && social.MultiKill(killer.Slot, kills) && killer.IsBot)
-            Comm(new DialogueRequest("tilt.recovered", killerCt) { SpeakerId = killer.Slot }.With(Token.N, kills));
+        if (kills >= 2 && social.MultiKill(killer.Slot, kills))
+        {
+            TemperStop(killer.Slot, "mood recovered");
+            if (killer.IsBot) Comm(new DialogueRequest("tilt.recovered", killerCt) { SpeakerId = killer.Slot }.With(Token.N, kills));
+        }
         if (killer.IsBot)
         {
             if (_cr.FakeAt.TryGetValue(killer.Slot, out float fakeAt) && now - fakeAt <= FakeWindow)
@@ -775,8 +797,9 @@ public sealed partial class HumanBotsPlugin
                 if (_cr.BombFakes.Contains(killer.Slot))
                     Comm(new DialogueRequest("all.fake_bait", killerCt) { SpeakerId = killer.Slot, EnemyId = victim.Slot });
             }
-            Comm(new DialogueRequest("info.kill_confirm", killerCt) { SpeakerId = killer.Slot, Who = Who.Alive, Delay = 0.3f, Unseen = CommUnseenKill(@event) }
-                .With(Token.Place, CommKillPlace(@event, victim)).With(Token.Weapon, CommVictimWeapon(victim)));
+            bool saw = !CommUnseenKill(@event) && CommSaw(killer, victim);
+            Comm(new DialogueRequest("info.kill_confirm", killerCt) { SpeakerId = killer.Slot, ContactId = victim.Slot, Who = Who.Alive, Delay = 0.3f, Unseen = !saw }
+                .With(Token.Place, saw ? PlaceNameOf(victim) : null).With(Token.Weapon, saw ? CommVictimWeapon(victim) : null));
         }
         CommPraise(@event, killer, victim, killerCt, kills, firstKill, now);
         CommKillAllChat(@event, killer, victim, killerCt, victimCt, knife, pistolOnRifle, kills, weapon);
@@ -820,7 +843,7 @@ public sealed partial class HumanBotsPlugin
             _dialogue!.Social.Helped(slot, @event.Assister.Slot);
             Comm(new DialogueRequest("praise.utility", isCt) { SpeakerId = slot, AboutId = @event.Assister.Slot });
         }
-        else if (firstKill) Comm(new DialogueRequest("praise.entry", isCt) { AboutId = slot }.With(Token.Place, CommKillPlace(@event, victim)));
+        else if (firstKill) Comm(new DialogueRequest("praise.entry", isCt) { AboutId = slot }.With(Token.Place, PlaceNameOf(killer))); // the teammate, not the enemy
         else if (@event.Headshot) Comm(new DialogueRequest("praise.headshot", isCt) { AboutId = slot }.With(Token.Weapon, WeaponNames.Short(@event.Weapon)));
     }
 
@@ -851,7 +874,7 @@ public sealed partial class HumanBotsPlugin
             bool salty = social.MoodOf(victim.Slot) is Mood.Annoyed or Mood.Tilted
                 || (_identities.TryGetValue(victim.Slot, out var id) && id.Personality.IsEgo);
             Comm(new DialogueRequest(salty ? "all.salty_death" : "all.ns", victimCt) { SpeakerId = victim.Slot, EnemyId = killer.Slot, Who = Who.Dead }
-                .With(Token.Weapon, gun).With(Token.Place, CommKillPlace(@event, killer)));
+                .With(Token.Weapon, gun).With(Token.Place, !CommUnseenKill(@event) && CommSaw(victim, killer) ? PlaceNameOf(killer) : null));
         }
     }
 
@@ -870,15 +893,17 @@ public sealed partial class HumanBotsPlugin
         }
         if (mates == 0) return;
         _cr.Trades.Add(new TradeWatch(victim.Slot, killer.Slot, best <= TradeRange ? nearest : -1, now));
+        _round.TryGetValue(victim.Slot, out var st);
+        if (mates >= 2) TemperDiedAlone(victim, best, st);
         if (mates < 2 || best < SoloPushRange || now - _cr.LiveAt > SoloPushTime) return;
 
-        _round.TryGetValue(victim.Slot, out var st);
         if (st is { IsLurkSplit: true }) return; // that was his job
         // A CT anchor far from the others is normal; only somebody caught in the enemy half pushed alone.
         if (victimCt && (_cr.Spawn[SideCt] is not { } home || _cr.Spawn[SideT] is not { } away
             || Vector3.Distance(pos, away) >= Vector3.Distance(pos, home))) return;
-        bool ignored = st is { Pers.IgnoresTeamCalls: true } && _cr.PlanCaller[side] >= 0;
+        bool ignored = (st is { Pers.IgnoresTeamCalls: true } || HasTemperAct(victim.Slot, TemperAct.SoloPush)) && _cr.PlanCaller[side] >= 0;
         if (ignored) _dialogue!.Social.CallIgnored(_cr.PlanCaller[side], victim.Slot);
+        else _dialogue!.Social.TeamLetDown(TemperCause.PushedAlone, victim.Slot, CommTeamSlots(victimCt), 0f);
         Comm(new DialogueRequest(ignored ? "strat.ignored_plan" : "strat.solo_push", victimCt) { AboutId = victim.Slot }
             .With(Token.Place, PlaceNameOf(victim)));
     }
@@ -913,28 +938,27 @@ public sealed partial class HumanBotsPlugin
         int side = isCt ? SideCt : SideT;
         string gun = ShortName(weapon);
         if (CommIsGrenade(gun)) return; // nobody was seen
-        string place = wallOrSmoke ? "" : PlaceNameOf(killer); // a place nobody saw is neither said nor remembered
+        bool seen = !wallOrSmoke && CommSaw(victim, killer);
+        string place = seen ? PlaceNameOf(killer) : ""; // a place nobody saw is neither said nor remembered
         bool again = place.Length > 0 && _lastKillPlaces[side].Contains(place);
         if (place.Length > 0) _cr.KillPlaces[side].Add(place);
 
         int slot = killer.Slot;
         bool awp = gun == "awp";
-        var req = new DialogueRequest(awp ? "info.death_awp" : CommKnownHp(slot) is > 0 and <= 40 && _cr.Hits.GetValueOrDefault((victim.Slot, slot)) >= 40
+        var req = new DialogueRequest(awp ? "info.death_awp" : CommKnownHp(victim.Slot, isCt, slot) is > 0 and <= 40 && _cr.Hits.GetValueOrDefault((victim.Slot, slot)) >= 40
             ? "info.lit" : "info.death", isCt)
         {
-            SpeakerId = victim.Slot, SamePlaceAgain = again, Unseen = wallOrSmoke,
+            SpeakerId = victim.Slot, ContactId = slot, SamePlaceAgain = again, Unseen = !seen,
             StillTrue = _ => !_cr.Dead.Contains(slot)
         };
-        CommDamageTokens(req.With(Token.Place, place).With(Token.Weapon, awp ? null : WeaponNames.Short(gun)), victim.Slot, slot);
+        CommDamageTokens(req.With(Token.Place, place).With(Token.Weapon, awp ? null : WeaponNames.Short(gun)), victim.Slot, isCt, slot);
         Comm(req);
     }
 
-    // HP is what the team knows: 100 minus all damage it dealt to him. The true health is never read.
-    private int CommKnownHp(int enemySlot) => 100 - _cr.DamageOn.GetValueOrDefault(enemySlot);
-
-    private void CommDamageTokens(DialogueRequest req, int victim, int enemy)
+    // HP is what the speaker knows, never the true health.
+    private void CommDamageTokens(DialogueRequest req, int victim, bool victimCt, int enemy)
     {
-        int own = _cr.Hits.GetValueOrDefault((victim, enemy)), hp = CommKnownHp(enemy);
+        int own = _cr.Hits.GetValueOrDefault((victim, enemy)), hp = CommKnownHp(victim, victimCt, enemy);
         if (own >= 10) req.With(Token.Dmg, own);
         if (hp is > 0 and <= 80) req.With(Token.Hp, hp);
     }
@@ -950,13 +974,18 @@ public sealed partial class HumanBotsPlugin
         _dialogue!.EnterClutch(isCt, soloSlot);
 
         bool SameFight(DialogueRequest _) => !_cr.Dead.Contains(soloSlot) && CommAlive(!isCt) == foes;
-        var enter = new DialogueRequest("clutch.enter", isCt)
-            { SpeakerId = victim.IsBot ? victim.Slot : -1, Who = Who.Dead, AboutId = soloSlot, StillTrue = SameFight, Unseen = wallOrSmoke }.With(Token.N, foes);
         // Only the one who just died knows where and how hurt the last enemy was.
-        if (victim.IsBot && CommPlaying(killer) && killer!.Team != victim.Team && !_cr.Dead.Contains(killer.Slot))
+        bool knows = victim.IsBot && CommPlaying(killer) && killer!.Team != victim.Team && !_cr.Dead.Contains(killer.Slot);
+        bool seen = knows && !wallOrSmoke && CommSaw(victim, killer!);
+        var enter = new DialogueRequest("clutch.enter", isCt)
         {
-            enter.With(Token.Place, wallOrSmoke ? null : PlaceNameOf(killer));
-            CommDamageTokens(enter, victim.Slot, killer.Slot);
+            SpeakerId = victim.IsBot ? victim.Slot : -1, ContactId = knows ? killer!.Slot : -1, Who = Who.Dead, AboutId = soloSlot,
+            StillTrue = SameFight, Unseen = !seen
+        }.With(Token.N, foes);
+        if (knows)
+        {
+            enter.With(Token.Place, seen ? PlaceNameOf(killer) : null);
+            CommDamageTokens(enter, victim.Slot, isCt, killer!.Slot);
         }
         Comm(enter);
         if (solo.IsBot) Comm(new DialogueRequest("clutch.solo_plan", isCt) { SpeakerId = soloSlot, Who = Who.Alive, Delay = 2.4f, StillTrue = SameFight }.With(Token.N, foes));
@@ -1007,6 +1036,7 @@ public sealed partial class HumanBotsPlugin
     {
         if (_dialogue == null) return;
         _dialogue.EndRound();
+        if (_cr.Active && _cr.LiveAt > 0f) { LogComms(); LogTemper(); }
         if (winner is not (2 or 3) || !_cr.Active) return;
         int won = winner == 3 ? SideCt : SideT, lost = 1 - won;
         if (won == SideCt) _scoreCt++; else _scoreT++;
@@ -1059,7 +1089,7 @@ public sealed partial class HumanBotsPlugin
         int clutcher = _cr.ClutchSlot[side], foesLeft = CommAlive(!isCt);
         if (clutcher >= 0 && CommPlayer(clutcher) != null)
         {
-            int hp = foesLeft == 1 ? CommLastEnemyHp(!isCt) : 100;
+            int hp = foesLeft == 1 ? CommLastEnemyHp(!isCt, clutcher) : 100;
             if (hp is > 0 and <= 30) Comm(new DialogueRequest("clutch.lost_close", isCt) { AboutId = clutcher }.With(Token.N, _cr.ClutchFoes[side]).With(Token.Hp, hp));
             else Comm(new DialogueRequest("clutch.lost", isCt) { AboutId = clutcher }.With(Token.N, _cr.ClutchFoes[side]));
         }
@@ -1070,6 +1100,8 @@ public sealed partial class HumanBotsPlugin
         else Comm(new DialogueRequest("round.lost", isCt));
 
         // Blame comes after the first reaction. The engine lets one of these through at most.
+        TemperLosers(side, isCt, roster);
+        var teamSlots = roster.Where(s => s.IsCt == isCt).Select(s => s.Id).ToList();
         if (_cr.Dissenter[side] >= 0 && _cr.PlanCaller[side] >= 0)
             Comm(new DialogueRequest("strat.told_you", isCt) { SpeakerId = _cr.Dissenter[side], AboutId = _cr.PlanCaller[side], Delay = 1.2f });
         foreach (var s in roster)
@@ -1078,17 +1110,23 @@ public sealed partial class HumanBotsPlugin
             bool alive = !_cr.Dead.Contains(s.Id);
             _round.TryGetValue(s.Id, out var st);
             if (!isCt && _cr.LateAlive.Contains(s.Id) && (st is { IsLurkSplit: true } || (s.Tags & Persona.Lurker) != 0 && s.IsBot))
+            {
+                _dialogue!.Social.TeamLetDown(TemperCause.LateLurk, s.Id, teamSlots, 2f);
                 Comm(new DialogueRequest("strat.lurk_late", false) { AboutId = s.Id, Delay = 1.4f });
+            }
             else if (alive && _cr.Deaths[side] >= _cr.Start[side] - 1 && st is not { Hold: HoldKind.Save }
                 && RoundRules.Baited(damaged: false, _cr.Untraded.GetValueOrDefault(s.Id), s.Id == clutcher))
+            {
+                _dialogue!.Social.TeamLetDown(TemperCause.Baited, s.Id, teamSlots, 3f);
                 Comm(new DialogueRequest("strat.bait", isCt) { AboutId = s.Id, Delay = 1.4f });
+            }
         }
     }
 
-    private int CommLastEnemyHp(bool enemyCt)
+    private int CommLastEnemyHp(bool enemyCt, int clutcher)
     {
         foreach (var p in Utilities.GetPlayers())
-            if (CommPlaying(p) && p.Team == CsTeam.CounterTerrorist == enemyCt && p.PawnIsAlive && !_cr.Dead.Contains(p.Slot)) return CommKnownHp(p.Slot);
+            if (CommPlaying(p) && p.Team == CsTeam.CounterTerrorist == enemyCt && p.PawnIsAlive && !_cr.Dead.Contains(p.Slot)) return CommKnownHp(clutcher, !enemyCt, p.Slot);
         return 100;
     }
 
@@ -1123,8 +1161,8 @@ public sealed partial class HumanBotsPlugin
         }
 
         int side = line.Speaker.IsCt ? SideCt : SideT;
+        if (!line.AllChat) { CommPassOn(line); NoteTemperLine(line); }
         if (line.Turn == 0 && !line.Speaker.IsCt && line.Situation.StartsWith("plan.t.", StringComparison.Ordinal)) _plans[0].Announced = true;
-        if (line.Situation == "plan.eco") _cr.EcoCalled[side] = true;
         else if (line.Situation == "plan.disagree") _cr.Dissenter[side] = line.Speaker.Id;
         else if (line.Turn == 0 && (line.Situation.StartsWith("plan.t.", StringComparison.Ordinal) || line.Situation.StartsWith("plan.ct.", StringComparison.Ordinal)))
             _cr.PlanCaller[side] = line.Speaker.Id;
@@ -1162,7 +1200,8 @@ public sealed partial class HumanBotsPlugin
     {
         if (_dialogue == null || string.IsNullOrWhiteSpace(template) || !bot.IsValid) return false;
         var cls = priority switch { ChatPriority.Low => DialogueClass.Micro, ChatPriority.Normal => DialogueClass.Plan, _ => DialogueClass.Info };
-        return _dialogue.SayRaw(bot.Slot, template, tokens, cls, allChat: false, allowInClutch, cue == VoiceCue.None ? "" : cue.ToString(), force: priority == ChatPriority.ClutchHandoff);
+        return _dialogue.SayRaw(bot.Slot, template, tokens, cls, allChat: false, allowInClutch, cue == VoiceCue.None ? "" : cue.ToString(),
+            force: priority == ChatPriority.ClutchHandoff, answer: priority == ChatPriority.High); // High = answers and orders, never counted against the rank
     }
 
     private bool AllChat(CCSPlayerController bot, string template, IReadOnlyDictionary<string, string>? tokens = null, bool force = false) =>
@@ -1184,15 +1223,19 @@ public sealed partial class HumanBotsPlugin
     // Helpers
     // ==================================================================
 
-    private bool CommActive => _dialogue != null && _cr.Active && IsEnabled && (_chatLevel > 0 || _voiceEnabled || _allChatEnabled);
+    // Calls carry information, so they are also made when chat and voices are switched off for the players.
+    private bool CommActive => _dialogue != null && _cr.Active && IsEnabled;
 
-    private void Comm(DialogueRequest req)
+    // True = the line is waiting or was said.
+    private bool Comm(DialogueRequest req)
     {
-        if (CommActive) _dialogue!.Raise(req);
+        if (!CommActive) return false;
+        _dialogue!.SetPlanCalled(req.IsCt, PlanOf(req.IsCt).Called); // an order may have started a plan meanwhile
+        return _dialogue.Raise(req);
     }
 
-    // A personality that tilts after a losing streak (personalities.json). Moods come on top, but bounded.
-    private static bool IsTilted(BotIdentity id) => id.Personality.TiltAfterLosses > 0 && id.LossStreak >= id.Personality.TiltAfterLosses;
+    // A personality that tilts after a losing streak (personalities.json). Pros stay composed.
+    private bool IsTilted(BotIdentity id) => LevelOf(id) != InfoLevel.Pro && id.Personality.TiltAfterLosses > 0 && id.LossStreak >= id.Personality.TiltAfterLosses;
 
     private double EcoPenalty(int slot, BotIdentity id) => Math.Max(IsTilted(id) ? 0.30 : 0.0, -CommMood(slot).EcoDiscipline / 100.0);
 
@@ -1239,7 +1282,7 @@ public sealed partial class HumanBotsPlugin
         weapon.Contains("grenade", StringComparison.Ordinal) || weapon is "inferno" or "molotov" or "flashbang" or "decoy" or "planted_c4";
 
     // Spotted state = what the radar of this player's team shows.
-    private static bool CommSees(CCSPlayerController viewer, CCSPlayerController enemy)
+    private bool CommSees(CCSPlayerController viewer, CCSPlayerController enemy)
     {
         try
         {
@@ -1247,18 +1290,16 @@ public sealed partial class HumanBotsPlugin
             if (pawn == null || !pawn.IsValid) return false;
             var mask = pawn.EntitySpottedState.SpottedByMask;
             int word = viewer.Slot / 32;
-            if (word < mask.Length && (mask[word] & (1u << (viewer.Slot % 32))) != 0) return true;
+            if (word < mask.Length && (mask[word] & (1u << (viewer.Slot % 32))) != 0 && this.ConfirmedSight(viewer, enemy)) return true;
             // The radar mask lags behind. What the bot itself is looking at counts as well.
             var brain = viewer.IsBot ? viewer.PlayerPawn.Value?.Bot : null;
-            return brain is { IsEnemyVisible: true } && brain.Enemy.Value?.Index == pawn.Index;
+            return brain is { IsEnemyVisible: true } && brain.Enemy.Value?.Index == pawn.Index && this.ConfirmedSight(viewer, enemy);
         }
         catch { return false; }
     }
 
-    // Killer and victim see each other, unless the shot went through a wall or smoke.
-    private static bool CommUnseenKill(EventPlayerDeath @event) => @event.Thrusmoke || @event.Penetrated > 0;
-
-    private static string? CommKillPlace(EventPlayerDeath @event, CCSPlayerController enemy) => CommUnseenKill(@event) ? null : PlaceNameOf(enemy);
+    // Through a wall or smoke, or by a grenade: neither of the two saw the other one.
+    private static bool CommUnseenKill(EventPlayerDeath @event) => @event.Thrusmoke || @event.Penetrated > 0 || CommIsGrenade(ShortName(@event.Weapon));
 
     private int CommAlive(bool isCt)
     {
@@ -1288,6 +1329,7 @@ public sealed partial class HumanBotsPlugin
                 IsCt = p.Team == CsTeam.CounterTerrorist,
                 IsBot = p.IsBot && !p.HasBeenControlledByPlayerThisRound,
                 Tier = id != null ? CommTierOf(id) : DialogueTier.Mid,
+                Level = id != null ? LevelOf(id) : InfoLevel.Basic,
                 Tags = (id != null ? CommTagsOf(id.Personality) : Persona.Team) | (p.Slot == _igl[0] || p.Slot == _igl[1] ? Persona.Igl : 0),
                 Chattiness = id?.Personality.CommChattiness ?? 1.0,
                 Kills = stats?.Kills ?? 0,

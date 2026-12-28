@@ -172,7 +172,7 @@ internal sealed class EnemyEconomyIntel
 
 internal readonly record struct ShotCycle(int BurstMin, int BurstMax, float PauseMs, bool Smg);
 
-// OnlySlot >= 0: only that bot knows about it (it was hit from there).
+// OnlySlot = the bot that knows about it: it heard the sound, was hit from there or noticed where a teammate fell.
 internal readonly record struct Threat(Vector3 Pos, float At, float Radius, float Weight, bool ByCt, int SourceSlot, int OnlySlot);
 
 internal sealed class DuelHotspot
@@ -367,47 +367,71 @@ public sealed partial class HumanBotsPlugin
         return active != null && active.IsValid && active.AttributeManager.Item.ItemDefinitionIndex == 60 ? "m4a1_silencer" : weapon;
     }
 
-    private int RollBurstCap(BotRoundState st)
+    private int RollBurstCap(BotRoundState st, float enemyDist)
     {
         var cycle = CycleOf(st.BurstWeapon);
-        // Lower ranks keep spraying, the top end taps slightly shorter bursts.
-        double scale = st.Rank.Elo switch
+        // Tappers (high Tapping relative to Spray) fire crisp 1-3 bullet taps/short bursts;
+        // Spray specialists (high Spray relative to Tapping) hold longer controlled sprays.
+        float tapSkill = st.Skills[Skill.Tapping];
+        float spraySkill = st.Skills[Skill.Spray];
+        double scale = st.Skills.EloOf(Skill.Spray) switch
         {
-            < 7500 => 2.0,   // p5k, c_s2, c_se
-            < 12500 => 1.45, // p10k, c_gn2
-            < 17500 => 1.15, // p15k, c_mg1
-            < 22000 => 1.0,  // p20k, c_dmg
-            _ => 0.9         // p25k, c_lem, c_ge, pro
+            < 7500 => 1.85,   // p5k, c_s2, c_se: wilder longer sprays
+            < 12500 => 1.40,  // p10k, c_gn2
+            < 17500 => 1.12,  // p15k, c_mg1
+            < 22000 => 1.00,  // p20k, c_dmg
+            _ => 0.92         // p25k, c_lem, c_ge, pro
         };
-        if (cycle.Smg) scale = 1.0 + (scale - 1.0) * 0.5; // run-and-gun weapon at every rank
-        return Math.Max(2, (int)Math.Round(_rng.Next(cycle.BurstMin, cycle.BurstMax + 1) * scale * st.Pers.BurstScale));
+        // Differentiate individual players within the same rank: tapper -> shorter bursts, sprayer -> controlled longer bursts.
+        double styleDelta = Math.Clamp(1.0 + (spraySkill - tapSkill) * 1.4, 0.55, 1.55);
+        if (cycle.Smg)
+        {
+            scale = 1.0 + (scale - 1.0) * 0.5;
+            styleDelta = 1.0 + (styleDelta - 1.0) * 0.4;
+        }
+        int cap = (int)Math.Round(_rng.Next(cycle.BurstMin, cycle.BurstMax + 1) * scale * styleDelta * st.Pers.BurstScale);
+        // Dedicated tappers on rifles occasionally fire crisp 1-2 bullet taps.
+        int minShots = !cycle.Smg && tapSkill - spraySkill > 0.10f ? 1 : 2;
+        cap = Math.Max(minShots, cap);
+        // Now and then somebody holds the trigger far too long.
+        return _rng.NextDouble() < MistakeRules.OversprayChance(st.Skills.EloOf(Skill.Spray), enemyDist, cycle.Smg) ? Math.Max(cap, _rng.Next(10, 17)) : cap;
     }
 
     // Seconds without fire after a burst. Better players wait for the full recoil reset and use it for a side step.
     private float RollBurstPause(BotRoundState st)
     {
-        double rank = st.Tier switch { RankTier.Low => 1.2, RankTier.Mid => 1.55, _ => 1.95 };
-        double pers = Math.Clamp(1.0 / Math.Sqrt(Math.Max(0.1, st.Pers.BurstScale)), 0.8, 1.25); // sprayers pause shorter
-        return (float)(CycleOf(st.BurstWeapon).PauseMs / 1000.0 * rank * pers * (0.85 + _rng.NextDouble() * 0.30));
+        // Tappers wait longer for the recoil reset than sprayers of the same rank.
+        float style = Math.Clamp(1f + (st.Skills[Skill.Tapping] - st.Skills[Skill.Spray]) * 0.55f, 0.80f, 1.30f);
+        return style * MistakeRules.BurstPauseSeconds(
+            st.Skills.EloOf(Skill.Spray),
+            CycleOf(st.BurstWeapon).PauseMs,
+            (float)st.Pers.BurstScale,
+            (float)_rng.NextDouble());
     }
 
     // ==================================================================
     // Observable enemy economy
     // ==================================================================
 
-    private const float AudibleGunfire = 2200f;
-    private const float AudibleSilenced = 900f;
     private readonly EnemyEconomyIntel _econ = new();
     private static readonly HashSet<string> SilencedWeapons = new(StringComparer.OrdinalIgnoreCase) { "m4a1_silencer", "usp_silencer", "mp5sd" };
 
     private void RegisterCombatIntel()
     {
-        RegisterEventHandler<EventWeaponFire>(OnIntelWeaponFire);
-        RegisterEventHandler<EventPlayerHurt>(OnIntelHurt);
-        RegisterEventHandler<EventPlayerDeath>(OnIntelDeath);
-        RegisterEventHandler<EventPlayerFootstep>((e, _) => { HearStep(e.Userid, 1100f); return HookResult.Continue; });
-        RegisterEventHandler<EventPlayerSound>((e, _) => { HearStep(e.Userid, Math.Clamp(e.Radius, 200, 1500)); return HookResult.Continue; });
-        RegisterEventHandler<EventGrenadeThrown>(OnGrenadeThrown);
+        On<EventWeaponFire>(OnIntelWeaponFire);
+        On<EventPlayerHurt>(OnIntelHurt);
+        On<EventPlayerDeath>(OnIntelDeath);
+        On<EventPlayerFootstep>((e, _) => { HearStep(e.Userid, float.MaxValue, step: true); return HookResult.Continue; });
+        On<EventPlayerSound>((e, _) => { HearStep(e.Userid, Math.Clamp(e.Radius, 200, 1500), e.Step); return HookResult.Continue; });
+        On<EventGrenadeThrown>(OnGrenadeThrown);
+        On<EventBombBeginplant>((e, _) => { NoteObjective(e.Userid); return HookResult.Continue; });
+        On<EventBombBegindefuse>((e, _) => { NoteObjective(e.Userid); return HookResult.Continue; });
+        RegisterListener<Listeners.OnTick>(() => Measured(nameof(JudgeNativeNoises), JudgeNativeNoises));
+    }
+
+    private void NoteObjective(CCSPlayerController? p)
+    {
+        if (_round.Count > 0 && p is { IsValid: true }) NoiseOf(p.Slot).ObjectiveAt = Server.CurrentTime;
     }
 
     private static int CvarInt(string name, int fallback)
@@ -476,21 +500,18 @@ public sealed partial class HumanBotsPlugin
         var p = e.Userid;
         if (p == null || !p.IsValid || p.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist)) return HookResult.Continue;
         float now = Server.CurrentTime;
-        if (now - _lastShotIntel.GetValueOrDefault(p.Slot, -10f) < 0.35f) return HookResult.Continue;
         string weapon = ShortName(e.Weapon);
-        if (!IsKnownWeapon(weapon) || PositionOf(p) is not { } pos) return HookResult.Continue;
+        if (!IsKnownWeapon(weapon)) return HookResult.Continue;
+        weapon = BurstWeaponOf(p, weapon);
+        bool silenced = e.Silenced || SilencedWeapons.Contains(weapon);
+        var noise = NoiseOf(p.Slot);
+        (noise.GunAt, noise.Silenced) = (now, silenced);
+        if (now - _lastShotIntel.GetValueOrDefault(p.Slot, -10f) < 0.35f || PositionOf(p) is not { } pos) return HookResult.Continue;
         _lastShotIntel[p.Slot] = now;
 
-        weapon = BurstWeaponOf(p, weapon);
         bool ct = p.Team == CsTeam.CounterTerrorist;
-        float audible = e.Silenced || SilencedWeapons.Contains(weapon) ? AudibleSilenced : AudibleGunfire;
-        foreach (var u in _cachedUnits)
-        {
-            if (u.IsCt == ct || Vector3.Distance(u.Pos, pos) > audible) continue;
+        if (HearSource(p, pos, gunfire: true, silenced, float.MaxValue, now))
             _econ.NoteGun(ct, p.Slot, weapon);
-            AddThreat(new Threat(pos, now, audible, 0.9f, ct, p.Slot, -1));
-            break;
-        }
         return HookResult.Continue;
     }
 
@@ -504,8 +525,13 @@ public sealed partial class HumanBotsPlugin
         string weapon = ShortName(e.Weapon);
         if (!IsKnownWeapon(weapon)) return HookResult.Continue;
         _econ.NoteGun(attackerCt, attacker.Slot, BurstWeaponOf(attacker, weapon));
-        if (PositionOf(attacker) is { } pos)
-            AddThreat(new Threat(pos, Server.CurrentTime, 4000f, 1.2f, attackerCt, attacker.Slot, victim.Slot));
+        // A human's hit tells the bots nothing, unless the radar shows the attacker.
+        float now = Server.CurrentTime;
+        if (CommSees(victim, attacker) && ConfirmedSight(victim, attacker) && PositionOf(attacker) is { } pos)
+            Learn(new Threat(pos, now, 4000f, 1.2f, attackerCt, attacker.Slot, victim.Slot), seen: true);
+        else if (victim.IsBot && _round.TryGetValue(victim.Slot, out var listener) &&
+            PositionOf(victim) is { } here && PositionOf(attacker) is { } there)
+            NoteDirection(listener, here, there, now, true, false, true);
         return HookResult.Continue;
     }
 
@@ -516,6 +542,8 @@ public sealed partial class HumanBotsPlugin
         var victim = e.Userid;
         if (victim == null || !victim.IsValid) return HookResult.Continue;
         bool victimCt = victim.Team == CsTeam.CounterTerrorist;
+        _threats.RemoveAll(t => t.SourceSlot == victim.Slot); // the kill feed ends every search for him
+        _know.Forget(victim.Slot);
         var attacker = e.Attacker;
         if (attacker != null && attacker.IsValid && attacker.Team != victim.Team)
         {
@@ -527,8 +555,8 @@ public sealed partial class HumanBotsPlugin
             if (_round.Count > 0 && PositionOf(victim) is { } deathPos)
             {
                 // Teammates see where somebody fell, not where the killer stands.
-                AddThreat(new Threat(deathPos, Server.CurrentTime, 1800f, 0.8f, attackerCt, attacker.Slot, -1));
-                if (IsKnownWeapon(weapon) && PositionOf(attacker) is { } killerPos) LearnHotspot(deathPos, killerPos, victimCt);
+                NoticeDeath(victim, victimCt, attacker, deathPos, Server.CurrentTime);
+                if (IsKnownWeapon(weapon) && KillerPosition(victim, attacker, victimCt) is { } killerPos) LearnHotspot(deathPos, killerPos, victimCt);
             }
         }
         _econ.NoteDeath(victimCt, victim.Slot);
@@ -540,6 +568,7 @@ public sealed partial class HumanBotsPlugin
     // ==================================================================
 
     private const float ThreatMemory = 4f;
+    private const float ToldRadius = 1200f;
     private const float HotspotCell = 224f;
     private const int MaxHotspots = 256;
     private const float EyeHeight = 58f;
@@ -558,26 +587,54 @@ public sealed partial class HumanBotsPlugin
         _threats.Clear();
         _lastShotIntel.Clear();
         _lastStepIntel.Clear();
+        _lastNoise.Clear();
+        _judgedNoise.Clear();
     }
 
     private void AddThreat(Threat threat)
     {
-        _threats.RemoveAll(t => threat.At - t.At > ThreatMemory
+        float now = Server.CurrentTime;
+        _threats.RemoveAll(t => now - t.At > ThreatMemory
             || (t.SourceSlot == threat.SourceSlot && t.OnlySlot == threat.OnlySlot && t.ByCt == threat.ByCt));
         _threats.Add(threat);
     }
 
-    private void HearStep(CCSPlayerController? p, float radius)
+    private const float DeathNextTo = 500f;
+    private const float DeathWeight = 0.8f;
+
+    // Next to him nobody misses it. Further away it is a cross on the radar, and that takes a look at the radar.
+    private void NoticeDeath(CCSPlayerController victim, bool victimCt, CCSPlayerController killer, Vector3 pos, float now)
+    {
+        // The dead player can still say what he saw last.
+        if (CommSees(victim, killer) && ConfirmedSight(victim, killer) && PositionOf(killer) is { } seen) _know.Witness(victim.Slot, killer.Slot, !victimCt, seen, now, seen: true);
+        foreach (var u in _cachedUnits)
+        {
+            if (u.IsCt != victimCt || u.Slot == victim.Slot || !_round.TryGetValue(u.Slot, out var st)) continue;
+            float dist = Vector3.Distance(u.Pos, pos);
+            var comms = CommsRules.ProfileOf(CommsRules.LevelOf(st.Rank.Elo));
+            if (dist > DeathNextTo && _rng.NextDouble() >= comms.Radar) continue;
+            float from = dist > DeathNextTo ? now + comms.Delay : now;
+            _know.Tell(u.Slot, killer.Slot, !victimCt, pos, now, from);
+            if (dist > 1800f || _threats.Any(t => t.SourceSlot == killer.Slot && t.OnlySlot == u.Slot && now - t.At < 1.5f)) continue;
+            AddThreat(new Threat(pos, from, 1800f, DeathWeight, !victimCt, killer.Slot, u.Slot));
+        }
+    }
+
+    // Known if the victim or a teammate saw the killer.
+    private Vector3? KillerPosition(CCSPlayerController victim, CCSPlayerController killer, bool victimCt) =>
+        _cachedUnits.Any(u => u.IsCt == victimCt && u.Ctrl.IsValid && CommSees(u.Ctrl, killer) && ConfirmedSight(u.Ctrl, killer)) ? PositionOf(killer) : PlaceKnown(victim, killer, CommSees(victim, killer) && ConfirmedSight(victim, killer), Server.CurrentTime);
+
+    private void HearStep(CCSPlayerController? p, float loudness, bool step)
     {
         if (_round.Count == 0 || p == null || !p.IsValid) return;
         float now = Server.CurrentTime;
-        if (now - _lastStepIntel.GetValueOrDefault(p.Slot, -10f) < 0.5f) return;
-        _lastStepIntel[p.Slot] = now;
+        if (!step) return; // weapon fire has its own bearing-only event
+        bool silent = IsSilentStep(p);
+        NoteStep(p.Slot, silent, loudness, now);
+        if (silent || now - _lastStepIntel.GetValueOrDefault(p.Slot, -10f) < 0.5f) return;
         if (p.Team is not (CsTeam.Terrorist or CsTeam.CounterTerrorist) || PositionOf(p) is not { } pos) return;
-        // A step must not overwrite louder, fresher information about the same player.
-        bool ct = p.Team == CsTeam.CounterTerrorist;
-        if (_threats.Any(t => t.SourceSlot == p.Slot && t.OnlySlot < 0 && t.Weight > 0.6f && now - t.At < 1.5f)) return;
-        AddThreat(new Threat(pos, now, radius, 0.6f, ct, p.Slot, -1));
+        _lastStepIntel[p.Slot] = now;
+        HearSource(p, pos, gunfire: false, silenced: false, loudness, now);
     }
 
     private static (int X, int Y, int Z, bool Ct) HotspotKey(Vector3 pos, bool ct) =>
@@ -601,18 +658,29 @@ public sealed partial class HumanBotsPlugin
         else if (--spot.Hits <= 0) { spot.Aim = killerPos; spot.Hits = 1; }
     }
 
-    private Threat? StrongestThreat(BotRoundState st, Vector3 pos, float now)
+    private Threat? StrongestThreat(BotRoundState st, Vector3 pos, float now, bool forView = false)
     {
         Threat? best = null;
         float bestScore = 0.15f;
         foreach (var t in _threats)
         {
             float age = now - t.At;
-            if (t.ByCt == st.IsCt || age >= ThreatMemory || (t.OnlySlot >= 0 && t.OnlySlot != st.Slot)) continue;
+            if (t.OnlySlot != st.Slot || t.ByCt == st.IsCt || age is < 0f or >= ThreatMemory) continue;
             float dist = Vector3.Distance(t.Pos, pos);
             if (dist < 120f || dist > t.Radius) continue;
             float score = t.Weight * (1f - age / ThreatMemory) * (1f - 0.4f * dist / t.Radius);
             if (score > bestScore) { bestScore = score; best = t; }
+        }
+        // Called or seen on the radar: worth less than the own ears, but better than looking at a wall.
+        foreach (var k in _know.KnownTo(st.Slot, st.IsCt, now))
+        {
+            float age = now - k.Belief.SeenAt, dist = Vector3.Distance(k.Belief.SeenPos, pos);
+            if (k.FirstHand || age >= ThreatMemory || dist is < 120f or > ToldRadius) continue;
+            if (forView) continue; // where a mate puts him is usually behind a wall: he gets careful, but does not aim there
+            float score = 0.45f * (1f - age / ThreatMemory) * (1f - 0.4f * dist / ToldRadius);
+            if (score <= bestScore) continue;
+            bestScore = score;
+            best = new Threat(k.Belief.SeenPos, k.Belief.SeenAt, ToldRadius, 0.45f, !st.IsCt, k.Enemy, st.Slot);
         }
         return best;
     }
@@ -620,11 +688,14 @@ public sealed partial class HumanBotsPlugin
     // Looks towards a fresh sound or a learned duel angle. On BotController 0.9.2 the bot only gets more attentive.
     private void ConsiderAwareness(BotRoundState st, Unit u, float now)
     {
+        if (this.IsObjectiveBusy(st.Slot) || _lookOffset != -2 && BrainOn(st)) return; // the brain does the same with everything he has in mind
         if (now < st.NextAwarenessAt || st.ViewToken != 0 || now - st.LastShotAt < 1.5f || now - st.LastHurtAt < 0.8f) return;
 
-        Vector3 aim;
+        Vector3? aim = null;
         bool heard = false;
-        if (StrongestThreat(st, u.Pos, now) is { } threat) { aim = threat.Pos; heard = true; }
+        if (StrongestThreat(st, u.Pos, now, forView: true) is { } threat) { aim = threat.Pos; heard = true; }
+        else if (StrongestThreat(st, u.Pos, now) != null) heard = true; // only told: alert
+        else if (now - st.NoiseAt < ThreatMemory) heard = true; // shots somewhere: alert, but no idea where
         else if (st.Tier != RankTier.Low
             && _hotspots.TryGetValue(Server.MapName, out var spots)
             && spots.TryGetValue(HotspotKey(u.Pos, st.IsCt), out var spot) && spot.Hits >= 2) aim = spot.Aim;
@@ -635,12 +706,12 @@ public sealed partial class HumanBotsPlugin
         st.NextAwarenessAt = now + (heard ? Between(2.4, 4.0) : Between(5.0, 8.0));
         if (_rng.NextDouble() >= chance) return;
 
-        if (Optional.CanLookAt && !st.KnifeLocked && CanStep(u.Ctrl) && ActiveWeapon(u.Ctrl) is { } gun && IsKnownWeapon(gun))
+        if (aim is { } at && Optional.CanLookAt && !st.KnifeLocked && CanStep(u.Ctrl) && ActiveWeapon(u.Ctrl) is { } gun && IsKnownWeapon(gun))
         {
-            // Nobody hears an exact position: the error shrinks with rank.
+            // Nobody turns to an exact point. Sounds already carry the hearing error of the rank.
             float error = st.Tier switch { RankTier.Low => 150f, RankTier.Mid => 95f, RankTier.High => 55f, _ => 32f };
-            var target = new Vector3(aim.X + Between(-error, error), aim.Y + Between(-error, error), aim.Z + EyeHeight + Between(-12, 12));
-            if (StartLook(st, target, Between(0.35, 0.80), ArbPriority.Tactics)) { _preAims++; return; }
+            var target = new Vector3(at.X + Between(-error, error), at.Y + Between(-error, error), at.Z + EyeHeight + Between(-12, 12));
+            if (CheckObjectiveLine(st.Slot, target) == LineStatus.Clear && StartLook(st, target, Between(0.35, 0.80), ArbPriority.Tactics)) { _preAims++; return; }
         }
         if (!heard) return;
         st.AlertUntil = now + 2.5f;
@@ -691,13 +762,14 @@ public sealed partial class HumanBotsPlugin
         float now = Server.CurrentTime;
         foreach (var u in Snapshot())
         {
-            if (!u.Ctrl.IsBot || !_round.TryGetValue(u.Slot, out var st) || now < st.NextFlashTurnAt || now - st.LastShotAt < 0.5f) continue;
+            if (!u.Ctrl.IsBot || this.IsObjectiveBusy(u.Slot) || !_round.TryGetValue(u.Slot, out var st) || now < st.NextFlashTurnAt || now - st.LastShotAt < 0.5f) continue;
             if (u.Ctrl.HasBeenControlledByPlayerThisRound || EyeYawOf(u.Ctrl) is not { } yaw) continue;
             var near = flashes.OrderBy(f => Vector3.DistanceSquared(f, u.Pos)).First();
             // Only a flash inside the field of view can be noticed at all.
             if (Vector3.Distance(near, u.Pos) > 1000f || MathF.Abs(NormalizeYaw(YawTo(u.Pos, near) - yaw)) > 55f) continue;
+            if (CheckObjectiveLine(u.Slot, near) != LineStatus.Clear) continue;
             st.NextFlashTurnAt = now + 2f;
-            double chance = st.Tier switch { RankTier.Low => 0.05, RankTier.Mid => 0.24, RankTier.High => 0.48, _ => 0.66 };
+            double chance = st.TierIn(Skill.Utility) switch { RankTier.Low => 0.05, RankTier.Mid => 0.24, RankTier.High => 0.48, _ => 0.66 };
             if (_rng.NextDouble() >= chance) continue;
 
             float turn = st.Tier switch { RankTier.Low => 0.30f, RankTier.Mid => 0.24f, RankTier.High => 0.18f, _ => 0.14f };

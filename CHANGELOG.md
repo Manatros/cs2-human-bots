@@ -7,6 +7,100 @@ and this project follows semantic-style versioning for releases.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
+### Added
+- **HumanSkins** (`src/HumanSkins/`, AGPL-3.0 fork of CS2-Bot-Randomizer): separate optional companion plugin assigning fixed rank-weighted weapon, knife, glove, and agent inventories per bot name, seed, and rank (`bot_skins_rank`, `skin_ranks.json`, realistic wear and StatTrak). Low ranks can still occasionally own expensive skins while higher ranks skew upward. Wired into `installer/install_extras.ps1`, `installer/install_sandbox.ps1`, `installer/install_server.sh`, and CI release zips.
+- **Voice orders** (`HumanBots.VoiceOrders.cs`, `VoiceOrderRules.cs`, `installer/voice_orders.py`): speech-command pipeline with confirmation replies.
+- **Nav-graph opponent prediction** (`NavGraph.cs`, `HumanBots.NavPrediction.cs`, `Anticipation.cs`): predicts where a last-known opponent can walk along the NAV graph and pre-aims upcoming corners.
+- **Visibility gating** (`HumanBots.Visibility.cs`, `VisibilityRules.cs`): prevents bots from spotting or shooting through closed doors, elevators, or thin walls.
+- **Weapon & knife inspection** (`InspectRules.cs`, `HumanBots.Equipment.cs`): occasional rank- and personality-weighted inspects when no enemy is in sight.
+- **Role-differentiated opening timing** (`SetupRules.OpeningWait`, `PostBonus`, `ThrowRoleCost`): Entry, Support, Lurker, and Anchor roles separate naturally at round start.
+- **Defuse reliability** (`DefuseRules.cs`, `HumanBots.Defuse.cs`): bots follow through on called defuses instead of repeatedly aborting (defuse rate per plant rose from ~1–2% to 22–34% in live multi-map tests).
+- `humanbots_airmove forward|human|off`: speed of bots in the air. `forward` (default) keeps only the push in the direction they look, `human` allows nothing a player could not do, `off` leaves everything to BotState. Offline tests only, not played yet.
+- Log line `brain view: floor_fixed=... behind_wall=... air_mode=... air_back=... air_other=... air_knocks=...`.
+- Default setups for the CTs: who holds A, middle and B, from which place, and which angles he watches. From about 9k no site stays empty at the start of a round. Better ranks use better places, change them more often and leave less often ([docs/SETUPS.md](docs/SETUPS.md)).
+- Attacks of the Ts with meeting points, planned smokes, molotovs and flashes, and places after the plant. Rushes, defaults, executes, splits, contact plays and fakes are played as often as the file of the map says for the rank.
+- Grenades that belong to a plan are really thrown: the bot walks to the lineup, looks the right way and throws. CTs do the same at the start of the round, when they know an enemy at an entrance, and for the retake.
+- An attack waits up to 5 seconds until its smokes are thrown. The throwers follow a moment later. A fake throws its grenades at the other site first. When the round time runs out, everybody goes.
+- After the plant the Ts nearby go for a CT they notice defusing.
+- `setups/<map>.json` holds all of this per map and can be edited. Maps without a file play as before.
+- `humanbots_setups on|off|start_t|start_ct`, and one log line per round: `setup R<n> ct=... t=... ordered=... sent=...`. Offline tests in `tests/SetupTests`.
+- HumanNades: `bot_nades_throw <slot> <lineup id> [reason]`.
+- Bots watch the angles where they expect somebody. They react faster when he comes from there and slightly later when he comes from somewhere else, so unusual positions, flanks and re-peeks pay off ([docs/SKILLS.md](docs/SKILLS.md)).
+- Skill profiles: twelve skills per bot with strong and weak sides. Everybody in a rank has the same total, high ranks have nearly all skills at the top. `skillBias` in `personalities.json` adds own sides, `humanbots_skills` shows them.
+- Learning: common angles per map from real contacts (`angles/<map>.json`), and what these opponents did in this match.
+- Bots leave places where they were seen, prefer unusual ones, and walk silently when they know somebody is close.
+- `humanbots_brain on|off|start_t|start_ct` and `humanbots_brain_log`. Offline tests in `tests/BrainTests`.
+- `humanbots_hear_<low|mid|high|pro>_<step|gun|error>`: footstep range, gunfire range and position error per rank group (server console).
+- Offline tests for the hearing rules (`tests/HearingTests`).
+- `humanbots_comms rank|full` and `humanbots_comms_scale 0.0..2.0`. `full` brings back the call density of v1.6.0.
+- `humanbots_temper 0.0..2.0` (and `!temper`): scales rank-based tilt and selfish acts (`0` = off).
+- Rank-based tilt and poor low-rank teamplay (`TemperRules.cs`, `HumanBots.Temper.cs`, `dialogue/temper.en.json`): separate anger budget, real-cause checks, and selfish acts (force buy, refused bot-to-bot drop, solo push, baiting, stubborn no-rotate, careless knife sprint, early save) with human orders always respected and Pro completely composed.
+- Log lines for temper: `temper R<n> side=... bot=... level=... mood=... act=... cause=...` and `temper_round R<n> side=... level=... lines=... acts=...`.
+- Calls for further contacts and for sounds ("steps B", "shots mid"), and vague lines for beginners ("help", "he one shot"). About 200 new lines.
+- `docs/INFORMATION.md`: hearing and communication per rank, and what the numbers are based on.
+- Offline tests for the dialogue engine and a match simulator (`tests/DialogueTests`).
+- One log line per team and round: `comms R<n> side=... level=... plan_called=... info=...`.
+- One startup warning when the BotAI game data for fair senses is missing.
+- The server log shows every five rounds what the plugins cost: time per server tick in fights and outside, late ticks, the most expensive handlers and pauses of the .NET runtime (`cost quiet`, `cost fight`, `cost handlers`, `cost gc`).
+- Recorded voices: eight natural voices from files in `voicebank/`. Nothing is computed during the game (`docs/VOICES.md`, `tools/voicebank.py`).
+- Easter egg: two joke voices, rarely (`humanbots_tts egg`).
+- Live speech: bots speak in six tones: calm, firm, urgent, hyped, annoyed and quiet. Speed, loudness and melody follow the situation and the mood of the bot.
+- Up to three recordings per line, so a repeated call does not sound like a copy.
+- `humanbots_perf`: late server ticks, late ticks while speech is made, and the cost of each part of the plugin. One log line per round.
+- `voice_server.ps1 -Model` and `-Threads`.
+
+### Changed
+- Combat crouches wait for the bot to slow down and finish strafing or braking. After a flash, ducking is a fallback when a sidestep did not start. Failed attempts block retries for half a second.
+- Buy calls (`BuyRules.Classify`) count 4 of 5 rifles as a full buy rather than a force buy; `eco.drop_beg` checks intended buys rather than only freeze-end state.
+- CT stack checks (`AllowGamble` and economy sanity check) include saved primary rifles from the prior round (capped at $2,900) so rifle teams with low cash do not call a gamble stack.
+- Footstep and gunfire sound calls (`CommHearing`, `HearingRules.HeardSound`) fire reliably again with rank-scaled position error and no shared telepathy.
+- Standing jump frequency reduced from 83.7/10 min (58.1 standing) to 48.4/10 min (9.4 standing, close to human demos at 43.2/4.3); stuck bots hold yaw instead of spinning in place while blocked.
+- Every bot hears for itself, according to its rank. Low ranks only get alert from close shots, mid ranks place close gunfire roughly, high ranks also hear footsteps, 25k, LEM, Global and pro hear best. Heard positions are never exact. HumanNades uses the same values.
+- Bots talk according to their rank. Before, every rank said 5 to 6 lines per round. In the simulator a silver team now says less than one, a 15k team about 3 and a pro team 6 to 7. In a mixed stack the better players do the talking.
+- A bot decides once per enemy whether it calls him, and nobody repeats what a teammate just called.
+- Low ranks often have no called plan. Then nobody talks about one, and everybody plays his own round. Orders from human players always count.
+- Teammates react only to calls that were really made and name a place.
+- Calls use only what the speaker knows: no place for an enemy it did not see, health from its own hits or from a teammate's call, and the site of the bomb only if a CT can tell.
+- Sounds from another floor carry half as far. Shift-walking and crouching are silent.
+- Holds, saves, knife sprints, fake reloads and burst pauses use known enemies instead of real distances.
+- A bot hit or killed by an enemy it did not see only gets a rough position.
+- Bots buy real grenades in the freeze time, up to four, from the money that is left after gun and armour. Number and types follow 37 real Premier matches. Before, every grenade was paid at the moment of the throw, so nobody ever carried one.
+- AWPs are bought more often. A rich AWPer changes back to it, and a team without one sometimes gets one.
+- At low ranks the random grenades are no longer switched off for most rounds. Real players at 5k and 10k throw almost as many as at 15k.
+- HumanNades plays by the rules of a player: limits of the bag, time to draw and switch back, and the bot stands at the place where the grenade starts. Teammates can be blinded.
+- The speech server runs with one thread, 8 bit weights and a small voice model. It needs about 110 MB instead of 750 MB. Run `installer/install_extras.ps1` once to download the model (about 190 MB). Until then the large model is used, also with one thread and 8 bit weights.
+- New sound chain: clearer highs, even loudness, no long gaps inside a sentence, a milder headset effect.
+- Livelier voices come first in `voices.json`, pitch shifts are smaller.
+
+### Fixed
+- Standing bots turned all the way around 7 to 8 times a minute, people 1.2 to 1.7 times. The largest part was the turn into the direction of a jump, repeated on every try of a stuck bot. He turns there once in 12 seconds now, and habit or a changing way do not turn him around twice in a row. Enemies and news still turn him at once. Offline tests only.
+- A bot that stands with a wall right in front of him turns up to 45 degrees to an open line, and skips learned angles that are behind a wall from his place. New in the log line `brain view:`: `air_turns`, `air_kept`, `wall_fixed`, `wall_angles`. Offline tests only.
+- HumanNades: no flash that blinds the own team or the thrower more than it is worth, checked before the throw and again before the release (`flash held` in the log, orders answer `result=team_in_flash`). Offline tests only.
+- Bots do not fly backwards out of a standing jump any more. BotState pushed them to 215 units per second along the view axis, a player reaches about 30 in one direction. The kick that frees a stuck bot becomes a step with his own keys while he is in the air.
+- A bot aimed at the exact spot of an enemy only a mate could see, straight through the wall, and better ranks did it more often. Now he watches an open line close to that spot, or keeps his angle. Noises behind walls work the same way.
+- Bots change their angle much less while holding. The dice were rolled ten times a second, now about once per dwell time. Where a bot stops, he turns once to the angle he expects somebody from, then at most two far looks a minute without news and four with news.
+- Every look of the brain stays near head height, by rank at most 2 to 9 degrees below it. Points at his own feet are replaced at once. Real differences in height still count.
+- Without a reason to look somewhere, a standing bot prefers the nearest open line within 45 degrees over the wall in front of him.
+- Bots that turned around all the time while they held an angle or stopped after a run. They looked along every small step, jumped between ideas, and the game's own look-around took over in between. Far turns now need a reason and time since the last one (`GazeRules.cs`). `brain turns:` in the log counts who turned the view.
+- The view swung past its target and around again at high ranks, because the look spring of the bot profiles had too little damping (`LookPhysics.cs`).
+- Bots that ran up and down in front of a ledge they cannot climb, for example three CTs under A on Dust2 for up to 70 seconds. After 5 seconds they take another place, and nobody is sent to the old one again on this map (`loop:` in the log).
+- A bot no longer stops a turn halfway and starts it again a moment later.
+- After a buy order of a human the bots buy grenades too.
+- Bots that could not reach the exact point of a planned grenade waited there and gave up. After a second they now throw from where they stand.
+- Bots with a knife in the hand walked silently at the start of the round (130 instead of 250 units per second), because the game's own bot AI holds the walk key then. They run now, and keep the knife out about as long as people do (5 to 10 seconds, above 18,000 Elo 6 to 12).
+- Single long freezes at the first round start (about 300 ms) and in the first fight of a match (50 to 70 ms), measured on a dedicated server. .NET compiled the plugin code on its first use; both plugins now do that in the background while loading (`warm-up:` in the log).
+- After a hitch the rest of a sentence no longer goes out in one burst.
+- The game stuttered when a bot started to talk. The speech server took 4 to 6 processor cores for every new sentence.
+
+### Known limits
+- Live dedicated-server bot-vs-bot tests verified 96 rounds across 4 maps (Airport, Dust2, Mirage, Inferno; 0 exceptions, 50.0% CT win rate, 11 defuses, 107 heard_steps + 53 heard_shots calls). HumanSkins, voice orders, and weapon inspect animations were verified offline (`SkinTests` 5.48M checks, `SpeechTests` 242 checks, `SetupTests` 6,665 checks) and have not yet been verified interactively by a human player in a live client.
+- Occasional short yaw oscillation can still occur when the game's native bot AI steps back and forth on a micro-ledge without tripping `IsStuck`.
+- These rules cover HumanBots and HumanNades. The game's own bot AI still reacts to sounds in the normal range at every rank.
+- The communication and skin-rank distribution values are estimates documented in `docs/INFORMATION.md` and `src/HumanSkins/skin_ranks.json`.
+- The new commands `!comms` and `!temper` and the help line for them are not translated yet.
+
 ## [1.6.0] - 2026-12-24
 
 ### Added

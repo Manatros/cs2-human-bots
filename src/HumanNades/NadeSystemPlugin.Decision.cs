@@ -55,8 +55,8 @@ public partial class NadeSystemPlugin : BasePlugin
             if (FiredRecently(bot, 1f)) return false;
 
             float lx = g.LandingPosition.X, ly = g.LandingPosition.Y, lz = g.LandingPosition.Z;
-            // HumanNades: the target is where the team believes an enemy is, or a common spot.
-            if (KnownNear(bot.TeamNum, g.LandingPosition, 200f) is { } known)
+            // HumanNades: the target is where this bot believes an enemy is, or a common spot.
+            if (KnownNear(bot, g.LandingPosition, 200f) is { } known)
             {
                 // A noise alone is worth a grenade only now and then.
                 if (!known.Seen && !RollOnce(bot, g, 0.35f)) return false;
@@ -114,17 +114,21 @@ public partial class NadeSystemPlugin : BasePlugin
             }
 
             // HumanNades: smokes need a known enemy in range, a planned target or a preparation roll.
-            bool knownInRange = KnownNear(bot.TeamNum, g.LandingPosition, 2200f) != null;
+            bool knownInRange = KnownNear(bot, g.LandingPosition, 2200f) != null;
 
-            // If bomb is planted, only smokes at the bomb or towards a known enemy make sense
+            // If bomb is planted, only smokes at the bomb (if this bot could know where it is) or towards a known enemy make sense.
             var bombEntity = Utilities
                 .FindAllEntitiesByDesignerName<CPlantedC4>("planted_c4")
                 .FirstOrDefault();
             if (bombEntity != null && bombEntity.IsValid)
             {
                 var bp = bombEntity.AbsOrigin;
-                bool atBomb = bp != null && Dist3D(lx, ly, lz, bp.X, bp.Y, bp.Z) <= 1000f;
-                if (!atBomb && KnownNear(bot.TeamNum, g.LandingPosition, 1000f) == null) return false;
+                var ownPos = pawn.AbsOrigin;
+                bool knowsBomb = bp != null && (bot.TeamNum == (int)CsTeam.Terrorist
+                    || (ownPos != null && Dist3D(ownPos.X, ownPos.Y, ownPos.Z, bp.X, bp.Y, bp.Z) <= 1500f)
+                    || KnownNear(bot, new Vec3 { X = bp.X, Y = bp.Y, Z = bp.Z }, 1200f) != null);
+                bool atBomb = knowsBomb && bp != null && Dist3D(lx, ly, lz, bp.X, bp.Y, bp.Z) <= 1000f;
+                if (!atBomb && KnownNear(bot, g.LandingPosition, 1000f) == null) return false;
             }
             if (!knownInRange || PlanWeight(bot.TeamNum, g.LandingPosition) > 0f)
             {
@@ -154,7 +158,7 @@ public partial class NadeSystemPlugin : BasePlugin
                     if (Dist3D(botPos.X, botPos.Y, botPos.Z, pp.X, pp.Y, pp.Z) > 800f) continue;
                     if ((int)p.TeamNum == bot.TeamNum) nearbyFriend++;
                 }
-                nearbyEnemy = Math.Min(totalEnemies, KnownCount(bot.TeamNum, new Vec3 { X = botPos.X, Y = botPos.Y, Z = botPos.Z }, 800f));
+                nearbyEnemy = Math.Min(totalEnemies, KnownCount(bot, new Vec3 { X = botPos.X, Y = botPos.Y, Z = botPos.Z }, 800f));
             }
 
             // (nearbyFriend+yourself) / totalFriends + nearbyEnemy / totalEnemies
@@ -190,15 +194,51 @@ public partial class NadeSystemPlugin : BasePlugin
     {
         int total = allControllers.Count(p => p.IsValid && (int)p.TeamNum is 2 or 3 && (int)p.TeamNum != bot.TeamNum && GetActiveLivePawn(p) != null);
         int blindable = 0;
-        foreach (var b in KnownEnemies(bot.TeamNum))
+        foreach (var b in KnownEnemies(bot))
         {
             if (Dist3D(b.X, b.Y, b.Z, g.LandingPosition.X, g.LandingPosition.Y, g.LandingPosition.Z) > 1100f) continue;
             if (FlashHasLoS(g.LandingPosition, b.X, b.Y, b.Z + 64f)) blindable++;
         }
         return new FlashTargetEvaluation(Math.Min(blindable, total), total);
     }
+    private string? _flashHeld; // why the last ordered or tried flash stayed in the hand
+    private const float FlashFlight = 1.5f;
+
+    // HumanNades: a player does not throw a flash that blinds himself and his own team. Where the mates are, he knows from his radar.
+    // lead = seconds until the burst. Each of them counts where he is now and where he runs to, whichever is worse.
+    private bool FlashIsSafe(CCSPlayerController bot, GrenadeData g, List<CCSPlayerController> all, float lead)
+    {
+        _flashHeld = null;
+        var at = g.LandingPosition;
+        float self = 0f, mates = 0f, enemies = 0f;
+        foreach (var p in all)
+        {
+            if (!p.IsValid || p.TeamNum != bot.TeamNum || GetActiveLivePawn(p) is not { AbsOrigin: { } o } pawn) continue;
+            float eyeZ = o.Z + EyeZOf(pawn), yaw = pawn.EyeAngles.Y;
+            float blind = MathF.Max(Exposed(o.X, o.Y, eyeZ, yaw), Exposed(o.X + pawn.AbsVelocity.X * lead * 0.5f, o.Y + pawn.AbsVelocity.Y * lead * 0.5f, eyeZ, yaw));
+            if (p.Index == bot.Index) self = blind; else mates += blind;
+        }
+        if (!HumanNadeRules.FlashHurtsTeam(self, mates, 0f)) return true;
+        // Nobody knows where an enemy looks, so he counts as half turned away.
+        foreach (var b in KnownEnemies(bot))
+            if (Dist3D(b.X, b.Y, b.Z, at.X, at.Y, at.Z) <= 1100f && FlashHasLoS(at, b.X, b.Y, b.Z + 64f))
+                enemies += HumanNadeRules.BlindSeconds(Dist3D(b.X, b.Y, b.Z, at.X, at.Y, at.Z), 60f);
+        if (!HumanNadeRules.FlashHurtsTeam(self, mates, enemies)) return true;
+        _flashHeld = "team_in_flash";
+        Server.PrintToConsole(FormattableString.Invariant($"[HumanNades] flash held team={(bot.TeamNum == 2 ? "T" : "CT")} reason={_throwReason} self={self:0.0} mates={mates:0.0} enemies={enemies:0.0}"));
+        return false;
+
+        float Exposed(float x, float y, float z, float yaw)
+        {
+            float off = MathF.Atan2(at.Y - y, at.X - x) * 180f / MathF.PI - yaw;
+            off = MathF.Abs(MathF.IEEERemainder(off, 360f));
+            float blind = HumanNadeRules.BlindSeconds(Dist3D(x, y, z, at.X, at.Y, at.Z), off);
+            return blind > 0.3f && FlashHasLoS(at, x, y, z) ? blind : 0f;
+        }
+    }
+
     // Returns true if LandingPosition has unobstructed LoS to the given eye point.
-    // Uses Masks.SolidBrushOnly, ignores players/props
+    // Include moving doors and props, ignore players
     // * Checks world-only line of sight from a flash to an eye position
     private bool FlashHasLoS(Vec3 landing, float eyeX, float eyeY, float eyeZ)
     {
@@ -207,15 +247,14 @@ public partial class NadeSystemPlugin : BasePlugin
             var start = new Vector(landing.X, landing.Y, landing.Z);
             var end   = new Vector(eyeX, eyeY, eyeZ);
 
-            var opts = new TraceOptions { InteractsWith = Masks.SolidBrushOnly };
+            var opts = new TraceOptions { InteractsWith = Contents.Solid | Contents.Window | Contents.PassBullets | Contents.CsgoMoveable | Contents.PhysicsProp | Contents.BlockLos };
             var res = Trace.TraceEndShape(start, end, options: opts);
 
-            // fraction >= 0.99 → enemy can see the flash
-            return res.Fraction >= 0.99f;
+            return res.Fraction == 1f && !res.DidHit() && !res.IsAllSolid;
         }
         catch
         {
-            return true;
+            return false;
         }
     }
     // Post-throw probability for flash for this bot in 12 seconds

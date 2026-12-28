@@ -77,6 +77,7 @@ Append a JSON object to `personalities.json`:
 | `fakePlayScale` | Multiplier (`0–3`, default `1.0`) for psychological micro plays (fake plant, fake defuse, fake reload, trigger discipline, smoke fade). |
 | `clutchScale` | Multiplier (`0–3`, default `1.0`) for 1vX clutch focus tightening and composure. |
 | `commChattiness` | Multiplier (`0–3`, default `1.0`) for realistic team callout frequency (higher for IGLs, lower for silent lurkers). |
+| `skillBias` | Strong and weak sides on top of the role, e.g. `{"gameSense": 0.5, "spray": -0.5}`. `1` = the full strength of a talent in his rank. The total stays the same. Names: [SKILLS.md](SKILLS.md). |
 
 Existing fields remain valid: `skillDelta`, `reactionDelta`, `focusScale`, `aggressionDelta`, `teamworkDelta`, `ecoDisciplineDelta`, `ignoresTeamCalls`, `prefersAwp`, `prefersSmgs`, `prefersKits`, rank weights, and team weapon lists.
 

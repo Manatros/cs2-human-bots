@@ -44,6 +44,7 @@ Valve's stock CS2 bots play passively and use no coordinated utility. Uncalibrat
 - **AI voices over voice chat:** every personality has its own voice, the caller makes most of the calls. Runs on your computer, see [docs/VOICES.md](docs/VOICES.md).
 - **Calls that say what happens:** "fake B, then we all go A". The bots then really make noise at B and walk to A.
 - **Reactions:** they switch site when the first one is stacked, CTs rotate on what they have seen or heard, and somebody fetches a dropped bomb.
+- **Expectation and surprise:** bots watch the angles where they expect you. Come from there and they are faster, come from somewhere else and they are late. Every bot has strong and weak sides, learns common angles per map and remembers what you did this match ([docs/SKILLS.md](docs/SKILLS.md)).
 - **Fair senses:** normal field of view and hearing range. You can sneak past a bot that looks away. `humanbots_senses upstream` brings back the old behavior.
 - **Grenades without wallhack:** HumanNades throws at the last known position, for the plan, or at a common spot in preparation.
 
@@ -72,6 +73,7 @@ Known limits of this version are listed in the [changelog](CHANGELOG.md).
   - Bots call out macro plans, role plays, fakes, flashes, saves, weapon drops (`ty` replies), and pro-formula death info using live map place names (`LastPlaceName`) plus authentic CS match phrasing (`ns`, `nt`, `wp`, `gh`, `glhf`, `gg`).
   - Paired with verified native CS2 agent radio voicelines (`sas.*` for CT, `phoenix.*` for T from `pak01_dir.vpk` via `EmitSound` to teammates only — zero custom sound downloads required).
   - Controlled via `humanbots_chat 0|1|2`, `humanbots_voice 0|1`, and `humanbots_allchat 0|1`.
+  - How much is said depends on the rank: silvers call almost nothing, pros call short and exact. Values, sources and limits: [docs/INFORMATION.md](docs/INFORMATION.md). Switch with `humanbots_comms rank|full`.
   - Bot chat and command replies in 17 languages. `humanbots_lang auto` follows each player's CounterStrikeSharp language (`!lang de`), a fixed code applies to everybody.
 
 ---
@@ -129,8 +131,16 @@ humanbots_team_ct c_s2,c_gn2,c_mg1,c_dmg,pro     # Mixed CT-side stack
 humanbots_chat 1                                   # Team callouts: 0 = off, 1 = paced (default), 2 = verbose
 humanbots_voice 1                                  # Native CS2 radio voicelines for teammates: 0 = off, 1 = on
 humanbots_allchat 1                                # Rare realistic all-chat (glhf, ns, gh, gg): 0 = off, 1 = on
+humanbots_comms rank                               # How much bots tell each other: rank (default) or full (as in v1.6.0)
+humanbots_comms_scale 1.0                          # More or fewer calls in rank mode: 0.0 to 2.0
+humanbots_temper 1.0                               # Rank-based tilt and selfish acts: 0.0 (off) to 2.0 (default 1.0)
 humanbots_tts 1                                    # AI voices over voice chat: 0 = off, 1 = on, status = check
 humanbots_senses fair                              # Bot sight and hearing: fair (default) or upstream
+humanbots_hear_high_step 600                       # Hearing by rank: humanbots_hear_<low|mid|high|pro>_<step|gun|error>
+humanbots_airmove forward                          # Speed in the air: forward, human (strict), off (as BotState does it)
+humanbots_brain on                                 # Expected angles, surprise, skill profiles: on, off, start_t, start_ct
+humanbots_setups on                                # Default setups, attacks and planned grenades per map: on, off, start_t, start_ct
+humanbots_skills                                   # Strong and weak sides of every bot
 humanbots_lang auto                                # Language of bot chat and replies: auto, en, de, es, fr, ru, zh-CN, ...
 
 # Inspect or override individual bots:
@@ -222,6 +232,7 @@ Read the step-by-step custom map workflow in [docs/CUSTOM_MAPS.md](docs/CUSTOM_M
 src/HumanBots/           # CounterStrikeSharp (.NET 10) plugin + extensible personalities.json
 src/HumanNades/          # Modified NadeSystem (AGPL-3.0), separate plugin
 installer/               # VAC-isolated NTFS hardlink sandbox installer & -insecure launcher + server helper
+tests/                   # Offline tests for hearing and dialogue, match simulator
 tools/                   # Python demo benchmarker (anti-cheater filtered), log metrics & nade trainer
 docs/                    # Rank benchmarks, personality guide, custom map workflow
 SECURITY_VAC.md          # Detailed anti-cheat safety architecture & verification checklist

@@ -2087,191 +2087,18 @@
     "one smoke is not a rotate. ok?"
    ]
   },
-  {
-   "id": "plan.ct.gamble_stack.l",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "everyone one site and fingers crossed",
-    "4 of us here, other site is a museum",
-    "big stack, big brain, big risk",
-    "if they go other site we never talk of it",
-    "all in one basket baby",
-    "my horoscope says stack"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.lm",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "stack it, i have a feeling",
-    "gamble round, everyone close together"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.m",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "mid"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "lets stack one site and gamble",
-    "stack, play close, trade everything",
-    "heavy one side, one guy watches rest",
-    "no half stack, everybody here",
-    "once we stack nobody runs away ok"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.h",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "high"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "calling a stack, play close and swarm",
-    "im sure about this one, stack it",
-    "we swing together when they walk in",
-    "stack early, look empty, then swing",
-    "if its wrong we save, simple",
-    "stack it, no noise so they dont smell it"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.p",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "pro"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "stack. commit. save if wrong",
-    "heavy one side, one for info",
-    "going with the read. swing on contact",
-    "stack quiet, hold first shot"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.mhp.score_behind",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "mid",
-    "high",
-    "pro"
-   ],
-   "when": [
-    "score_behind"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "we need a cheap one, gamble stack"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.lmh.loss_streak",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid",
-    "high"
-   ],
-   "when": [
-    "loss_streak"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "cant hold both so lets guess"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.lmh.score_blowout_loss",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid",
-    "high"
-   ],
-   "when": [
-    "score_blowout_loss"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "whatever, 4 man stack, surprise them"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.mhp.igl",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "mid",
-    "high",
-    "pro"
-   ],
-   "personas": [
-    "igl"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "my read, my fault if its wrong",
-    "trust me on this stack"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.mhp.defensive",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "mid",
-    "high",
-    "pro"
-   ],
-   "personas": [
-    "defensive"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "i watch the empty side, go stack"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.lm.aggressive",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid"
-   ],
-   "personas": [
-    "aggressive"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "nice, close range party"
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.lm.aggressive2",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid"
-   ],
-   "personas": [
-    "aggressive"
-   ],
-   "voice": "Regroup",
-   "text": [
-    "stack that, i hold the other alone"
-   ]
-  },
+  {"id": "plan.ct.gamble_stack.l", "situation": "plan.ct.gamble_stack", "tiers": ["low"], "voice": "Regroup", "text": ["we try {site} together", "everyone over by {site}", "crowd {site} and hope", "big chance for {site}"]},
+  {"id": "plan.ct.gamble_stack.lm", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid"], "voice": "Regroup", "text": ["lets all meet at {site}", "one side gets the numbers", "{site} gets most of us", "roll the dice at {site}"]},
+  {"id": "plan.ct.gamble_stack.m", "situation": "plan.ct.gamble_stack", "tiers": ["mid"], "voice": "Regroup", "text": ["three on {site}, one watching", "load {site} and trade", "go strong side {site}", "take the read at {site}"]},
+  {"id": "plan.ct.gamble_stack.h", "situation": "plan.ct.gamble_stack", "tiers": ["high"], "voice": "Regroup", "text": ["give {site} four clear angles", "bank on {site} and deny other", "{site} heavy, rest shallow", "concentrate the stack at {site}"]},
+  {"id": "plan.ct.gamble_stack.p", "situation": "plan.ct.gamble_stack", "tiers": ["pro"], "voice": "Regroup", "text": ["{site} gets maximum presence", "overload {site}, preserve map control", "force a commit at {site}", "numbers gamble on {site}"]},
+  {"id": "plan.ct.gamble_stack.mhp.score_behind", "situation": "plan.ct.gamble_stack", "tiers": ["mid", "high", "pro"], "when": ["score_behind"], "voice": "Regroup", "text": ["behind the score, hit {site} dense", "down but not out, load {site}", "catch up by taking {site} four deep", "score chase through {site}"]},
+  {"id": "plan.ct.gamble_stack.lmh.loss_streak", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid", "high"], "when": ["loss_streak"], "voice": "Regroup", "text": ["break the streak at {site}", "change the look, bodies on {site}", "stop losing in waves, stack {site}", "this one, surprise them at {site}"]},
+  {"id": "plan.ct.gamble_stack.lmh.score_blowout_loss", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid", "high"], "when": ["score_blowout_loss"], "voice": "Regroup", "text": ["nothing to lose, all on {site}", "after this score, make {site} our answer", "blowout round, crowd {site}", "reset the rhythm with {site}"]},
+  {"id": "plan.ct.gamble_stack.mhp.igl", "situation": "plan.ct.gamble_stack", "tiers": ["mid", "high", "pro"], "personas": ["igl"], "voice": "Regroup", "text": ["{site} stack, I call the trades", "my read is {site}, four together", "take {site} for my information", "commit {site}, hold my timing"]},
+  {"id": "plan.ct.gamble_stack.mhp.defensive", "situation": "plan.ct.gamble_stack", "tiers": ["mid", "high", "pro"], "personas": ["defensive"], "voice": "Regroup", "text": ["defensively, pack {site}", "use the {site} angles as a unit", "four heads at {site}, no loose peeks", "hold {site} close and trade"]},
+  {"id": "plan.ct.gamble_stack.lm.aggressive", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid"], "personas": ["aggressive"], "voice": "Regroup", "text": ["storm {site} as a group", "rush the stack to {site}", "everyone push {site} at once", "take {site} loud and fast"]},
+  {"id": "plan.ct.gamble_stack.lm.aggressive2", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid"], "personas": ["aggressive"], "voice": "Regroup", "text": ["swing {site} with all five", "no patience, jam {site}", "hit {site} before they rotate", "pressure {site} as one"]},
   {
    "id": "plan.ct.anti_eco_long.l",
    "situation": "plan.ct.anti_eco_long",
@@ -2972,7 +2799,7 @@
    "voice": "Hold",
    "text": [
     "eco, stay grouped, hunt one gun",
-    "sit close, let them walk into five pistols",
+    "full save, five pistols this round",
     "hard save, exits only for free guns",
     "eco, hit together, deny them info",
     "keep money clean, buy next",
@@ -11731,96 +11558,8 @@
     }
    ]
   },
-  {
-   "id": "plan.ct.gamble_stack.lm.ex",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "low",
-    "mid"
-   ],
-   "turns": [
-    {
-     "speaker": "a",
-     "text": [
-      "stack one site, i feel it",
-      "gamble, all here"
-     ]
-    },
-    {
-     "speaker": "c",
-     "delay": [
-      1.2,
-      2.6
-     ],
-     "text": [
-      "based on what",
-      "info or vibes"
-     ]
-    },
-    {
-     "speaker": "a",
-     "delay": [
-      1.3,
-      2.8
-     ],
-     "text": [
-      "vibes only",
-      "my left knee told me"
-     ]
-    },
-    {
-     "speaker": "c",
-     "delay": [
-      1.2,
-      2.6
-     ],
-     "chance": 0.8,
-     "text": [
-      "good enough",
-      "ok im stacking with that"
-     ]
-    }
-   ]
-  },
-  {
-   "id": "plan.ct.gamble_stack.mh.ex",
-   "situation": "plan.ct.gamble_stack",
-   "tiers": [
-    "mid",
-    "high"
-   ],
-   "turns": [
-    {
-     "speaker": "a",
-     "text": [
-      "stack, my read",
-      "heavy stack, trust it"
-     ]
-    },
-    {
-     "speaker": "c",
-     "delay": [
-      1.2,
-      2.6
-     ],
-     "text": [
-      "and if its the other one",
-      "who watches the empty side"
-     ]
-    },
-    {
-     "speaker": "a",
-     "delay": [
-      1.3,
-      2.8
-     ],
-     "text": [
-      "we save, no drama",
-      "then we save guns and move on"
-     ]
-    }
-   ]
-  },
+  {"id": "plan.ct.gamble_stack.lm.ex", "situation": "plan.ct.gamble_stack", "tiers": ["low", "mid"], "turns": [{"speaker": "a", "text": ["we can surprise them at {site}", "all at {site}, quick read"]}, {"speaker": "c", "text": ["i am with you", "heading {site}"], "delay": [1.2, 2.4]}, {"speaker": "a", "text": ["stay tight", "do not split"], "delay": [1.2, 2.4]}]},
+  {"id": "plan.ct.gamble_stack.mh.ex", "situation": "plan.ct.gamble_stack", "tiers": ["mid", "high"], "turns": [{"speaker": "a", "text": ["weighted {site} call", "stack {site} for the counter"]}, {"speaker": "c", "text": ["copy, building trades", "i take the close angle"], "delay": [1.2, 2.4]}, {"speaker": "a", "text": ["trade every swing", "hold till I rotate"], "delay": [1.2, 2.4]}]},
   {
    "id": "plan.ct.anti_eco_long.lm.ex",
    "situation": "plan.ct.anti_eco_long",

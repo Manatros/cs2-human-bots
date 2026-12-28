@@ -45,6 +45,12 @@ require -d "$DIST_DIR/translations" \
   "The translations folder must lie next to HumanBots.dll (release zip: HumanBots/translations)."
 require -d "$DIST_DIR/dialogue" \
   "The dialogue folder must lie next to HumanBots.dll (release zip: HumanBots/dialogue)."
+require -d "$DIST_DIR/setups" \
+  "The setups folder must lie next to HumanBots.dll (release zip: HumanBots/setups)."
+require -d "$DIST_DIR/angles" \
+  "The angles folder must lie next to HumanBots.dll (release zip: HumanBots/angles)."
+require -f "$DIST_DIR/voicebank.json" \
+  "voicebank.json must lie next to HumanBots.dll (release zip: HumanBots/voicebank.json)."
 if [[ "$missing" -ne 0 ]]; then
   exit 1
 fi
@@ -54,11 +60,13 @@ if [[ -f "$CSGO_DIR/gameinfo.gi" ]] && ! grep -q 'csgo/addons/metamod' "$CSGO_DI
 fi
 
 PLUGINS_DIR="$CSS_DIR/plugins/HumanBots"
-mkdir -p "$PLUGINS_DIR/translations" "$PLUGINS_DIR/dialogue"
+mkdir -p "$PLUGINS_DIR/translations" "$PLUGINS_DIR/dialogue" "$PLUGINS_DIR/setups" "$PLUGINS_DIR/angles"
 cp --remove-destination "$DIST_DIR/HumanBots.dll" "$DIST_DIR/personalities.json" "$PLUGINS_DIR/"
-cp --remove-destination "$DIST_DIR/voices.json" "$DIST_DIR/places.json" "$DIST_DIR/Concentus.dll" "$DIST_DIR/Concentus.LICENSE.txt" "$PLUGINS_DIR/"
+cp --remove-destination "$DIST_DIR/voices.json" "$DIST_DIR/voicebank.json" "$DIST_DIR/places.json" "$DIST_DIR/Concentus.dll" "$DIST_DIR/Concentus.LICENSE.txt" "$PLUGINS_DIR/"
 cp --remove-destination "$DIST_DIR"/translations/*.json "$PLUGINS_DIR/translations/"
 cp --remove-destination "$DIST_DIR"/dialogue/*.json "$PLUGINS_DIR/dialogue/"
+cp --remove-destination "$DIST_DIR"/setups/*.json "$PLUGINS_DIR/setups/"
+cp --remove-destination "$DIST_DIR"/angles/*.json "$PLUGINS_DIR/angles/"
 
 # HumanNades replaces the DLL of NadeSystem, the lineup files stay.
 NADES_SRC="$(dirname "$DIST_DIR")/HumanNades"
@@ -70,10 +78,20 @@ if [[ -f "$NADES_SRC/NadeSystem.dll" && -d "$NADES_DST" ]]; then
   for f in "$NADES_SRC"/*; do if [[ -f "$f" ]]; then cp --remove-destination "$f" "$NADES_DST/"; fi; done
   echo "Installed HumanNades -> $NADES_DST"
 fi
+# HumanSkins replaces BotRandomizer with rank-weighted inventories (AGPL-3.0 fork).
+SKINS_SRC="$(dirname "$DIST_DIR")/HumanSkins"
+SKINS_DST="$CSS_DIR/plugins/BotRandomizer"
+if [[ -f "$SKINS_SRC/BotRandomizer.dll" && -d "$SKINS_DST" ]]; then
+  if [[ ! -f "$SKINS_DST/HUMANSKINS" && -f "$SKINS_DST/BotRandomizer.dll" ]]; then
+    cp "$SKINS_DST/BotRandomizer.dll" "$SKINS_DST/BotRandomizer.dll.original"
+  fi
+  for f in "$SKINS_SRC"/*; do if [[ -f "$f" ]]; then cp --remove-destination "$f" "$SKINS_DST/"; fi; done
+  echo "Installed HumanSkins -> $SKINS_DST"
+fi
 if [[ ! -f "$CSS_DIR/plugins/BotNav/BotNav.dll" ]]; then
   echo "Optional: put BotNav.dll 1.2.0 (https://github.com/ed0ard/CS2-Bot-Nav/releases) into $CSS_DIR/plugins/BotNav/ so bots walk to the site they call."
 fi
-echo "Optional: run 'pocket-tts serve --host 127.0.0.1 --port 8123' (https://github.com/kyutai-labs/pocket-tts) on this machine for AI voices."
+echo "Optional: run 'nice -n 10 env RAYON_NUM_THREADS=1 pocket-tts serve --host 127.0.0.1 --port 8123 --language english_18m_refl_2026-10 --quantize' (https://github.com/kyutai-labs/pocket-tts) on this machine for AI voices."
 
 echo "Installed HumanBots -> $PLUGINS_DIR"
 echo "Add 'humanbots_rank p15k' (or 'humanbots_team_t p5k,p10k,p15k,p20k,p25k') to your server.cfg."

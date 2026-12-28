@@ -23,7 +23,7 @@ public enum Cond : ulong
     HaveAwp = 1ul << 15, BIsHuman = 1ul << 16, BTopFrag = 1ul << 17, BBottomFrag = 1ul << 18, ATopFrag = 1ul << 19,
     ABottomFrag = 1ul << 20, BRepeat = 1ul << 21, Grudge = 1ul << 22, Buddies = 1ul << 23, Rival = 1ul << 24,
     SamePlaceAgain = 1ul << 25, AAlive = 1ul << 26, BAlive = 1ul << 27, SideT = 1ul << 28, SideCt = 1ul << 29,
-    LastEnemy = 1ul << 30, LowHp = 1ul << 31, HaveKit = 1ul << 32, HaveUtil = 1ul << 33, Unseen = 1ul << 34
+    LastEnemy = 1ul << 30, LowHp = 1ul << 31, HaveKit = 1ul << 32, HaveUtil = 1ul << 33, Unseen = 1ul << 34, Vague = 1ul << 35
 }
 
 // snake_case names used in JSON, derived from the enums. The tests compare them with schema.json.
@@ -78,6 +78,10 @@ public sealed class SituationSpec
     public string Voice { get; init; } = "";
     public bool Force { get; init; }
     public Token? Must { get; init; } // when this fact is known, only lines that say it are used
+    public bool NeedsPlan { get; init; }       // only makes sense when somebody called a plan this round
+    public bool Spot { get; init; }            // reports a position for the first time, so once per contact is enough
+    public double Share { get; set; } = 1.0;  // part of the shared contacts that get this line (rank based comms)
+    public bool Temper { get; init; }          // anger and blame: own budget and a real cause, see TemperRules.cs
     public (string Situation, double[] Chance)[] Follow { get; init; } = [];
 
     public bool Allows(DialogueTier tier) => (TierMask & (1 << (int)tier)) != 0;
@@ -132,6 +136,10 @@ public sealed class DialogueSchema
                 Voice = Str(s, "voice", ""),
                 Must = s.TryGetProperty("must", out var must) ? DialogueNames.Tokens[must.GetString()!] : null,
                 Force = s.TryGetProperty("force", out var force) && force.GetBoolean(),
+                NeedsPlan = s.TryGetProperty("needsPlan", out var needs) && needs.GetBoolean(),
+                Spot = s.TryGetProperty("spot", out var spot) && spot.GetBoolean(),
+                Share = s.TryGetProperty("share", out var share) ? share.GetDouble() : 1.0,
+                Temper = s.TryGetProperty("temper", out var temper) && temper.GetBoolean(),
                 Follow = follow.ToArray()
             };
         }
@@ -196,6 +204,7 @@ public sealed class DialogueLibrary
 {
     private readonly DialogueSchema _schema;
     private readonly Dictionary<string, List<DialogueEntry>> _bySituation = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _vague = new(StringComparer.Ordinal); // situations with lines for beginners
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
     private static readonly List<DialogueEntry> Nothing = new();
 
@@ -203,6 +212,7 @@ public sealed class DialogueLibrary
 
     public int EntryCount { get; private set; }
     public int TextCount { get; private set; }
+    public bool HasVague(string situation) => _vague.Contains(situation);
     public List<DialogueEntry> For(string situation) => _bySituation.GetValueOrDefault(situation) ?? Nothing;
 
     // Never throws: a missing folder, a broken file or a broken entry is one warning each.
@@ -250,6 +260,7 @@ public sealed class DialogueLibrary
                 if (!_bySituation.TryGetValue(entry.Situation.Name, out var bucket))
                     _bySituation[entry.Situation.Name] = bucket = new List<DialogueEntry>();
                 bucket.Add(entry);
+                if ((entry.Require & Cond.Vague) != 0) _vague.Add(entry.Situation.Name);
                 EntryCount++;
                 foreach (var t in entry.Turns) TextCount += t.Texts.Length;
             }
@@ -518,6 +529,17 @@ public static class PlaceNames
     {
         string up = w.ToUpperInvariant();
         return up is "A" or "B" or "C" or "T" or "CT" ? up : w.ToLowerInvariant();
+    }
+
+    // What somebody says who does not know the callouts yet. Takes the formatted name; null when even that is too much.
+    public static string? Coarse(string? place)
+    {
+        if (string.IsNullOrEmpty(place)) return null;
+        var words = place.Split(' ');
+        if (words.Contains("spawn")) return "spawn";
+        if (words.Contains("A")) return "A";
+        if (words.Contains("B")) return "B";
+        return words.Contains("mid") ? "mid" : null;
     }
 
     public static string SiteOf(string? raw) => Format(raw) switch { "A site" => "A", "B site" => "B", _ => "" };

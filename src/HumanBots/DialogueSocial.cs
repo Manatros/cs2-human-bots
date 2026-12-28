@@ -53,6 +53,7 @@ public sealed class SocialState
         public float Anger, Hype;
         public float Resilience = 1f;
         public float AngerCap = 100f;
+        public float Gain = 1f, Cool = 1f, Relief = 1f; // rank, see TemperRules.cs
         public DialogueTier Tier = DialogueTier.Mid;
         public int LossStreak, DryStreak, MatchKills, MatchDeaths;
         public bool KilledThisRound;
@@ -70,16 +71,19 @@ public sealed class SocialState
     public const float AnnoyedAt = 28f, TiltedAt = 62f, HypedAt = 30f;
     public const float RelationAt = 30f;
 
+    public TemperLog Causes { get; } = new(); // why somebody is angry
+
     private readonly Dictionary<int, Player> _players = new();
     private readonly Dictionary<(int From, int To), Relation> _relations = new();
     private readonly List<(int From, int To)> _scratch = new();
 
-    public void Reset() { _players.Clear(); _relations.Clear(); }
+    public void Reset() { _players.Clear(); _relations.Clear(); Causes.Reset(); }
 
     // A player left or was replaced: nobody inherits moods or grudges.
     public void Forget(int id)
     {
         _players.Remove(id);
+        Causes.Forget(id);
         _scratch.Clear();
         foreach (var key in _relations.Keys)
             if (key.From == id || key.To == id) _scratch.Add(key);
@@ -87,7 +91,7 @@ public sealed class SocialState
     }
 
     // Personality decides how fast somebody boils over. Pros never get annoyed; igl and rock anchor never tilt.
-    public void Configure(int id, DialogueTier tier, Persona tags, bool composed)
+    public void Configure(int id, DialogueTier tier, Persona tags, bool composed, TemperProfile? temper = null)
     {
         var p = Get(id);
         p.Tier = tier;
@@ -96,6 +100,7 @@ public sealed class SocialState
         if ((tags & Persona.Forcer) != 0) r *= 0.75f;
         if (composed || (tags & Persona.Igl) != 0) r *= 1.8f;
         p.Resilience = r;
+        (p.Gain, p.Cool, p.Relief) = temper is { } t ? (t.Gain, t.Decay, TemperRules.WinRelief) : (1f, 1f, 1f);
         p.AngerCap = tier == DialogueTier.Pro ? AnnoyedAt - 2f
                    : composed || (tags & Persona.Igl) != 0 ? TiltedAt - 4f
                    : 100f;
@@ -154,17 +159,31 @@ public sealed class SocialState
     {
         var p = Get(victim);
         p.MatchDeaths++;
+        if (p.MatchDeaths - p.MatchKills >= 3) Causes.Note(TemperCause.BadGame, victim);
         Anger(p, p.MatchKills == 0 && p.MatchDeaths >= 3 ? 6f : 3f);
         if (embarrassing) Anger(p, 16f);
         p.Hype *= 0.85f;
     }
 
-    public void Whiff(int id) => Anger(Get(id), 12f);
-    public void CallIgnored(int caller, int by) { Anger(Get(caller), 10f); AddGrudge(caller, by, 14f); }
-    public void TeamDamaged(int victim, int by) { Anger(Get(victim), 8f); AddGrudge(victim, by, 16f); }
-    public void TeamFlashed(int victim, int by) { Anger(Get(victim), 6f); AddGrudge(victim, by, 12f); }
-    public void TeamKilled(int victim, int by) { Anger(Get(victim), 30f); AddGrudge(victim, by, 55f); }
-    public void LetDown(int id, int by) { Anger(Get(id), 6f); AddGrudge(id, by, 16f); } // no trade, bait
+    public void Whiff(int id) { Anger(Get(id), 12f); Causes.Note(TemperCause.Whiff, id); }
+    public void CallIgnored(int caller, int by) { Anger(Get(caller), 10f); AddGrudge(caller, by, 14f); Causes.Note(TemperCause.IgnoredCall, caller, by); }
+    public void TeamDamaged(int victim, int by) { Anger(Get(victim), 8f); AddGrudge(victim, by, 16f); Causes.Note(TemperCause.TeamHit, victim, by); }
+    public void TeamFlashed(int victim, int by) { Anger(Get(victim), 6f); AddGrudge(victim, by, 12f); Causes.Note(TemperCause.TeamFlash, victim, by); }
+    public void TeamKilled(int victim, int by) { Anger(Get(victim), 30f); AddGrudge(victim, by, 55f); Causes.Note(TemperCause.TeamKill, victim, by); }
+    public void LetDown(int id, int by) { Anger(Get(id), 6f); AddGrudge(id, by, 16f); Causes.Note(TemperCause.NoTrade, id, by); } // no trade, bait
+    public void DiedAlone(int id) { Anger(Get(id), 5f); Causes.Note(TemperCause.DiedAlone, id); }
+
+    // Everybody on the team saw it. "by" = who is to blame, -1 = nobody in particular.
+    public void TeamLetDown(TemperCause cause, int by, IEnumerable<int> team, float points)
+    {
+        foreach (int id in team)
+        {
+            if (id == by) continue;
+            Anger(Get(id), points);
+            Causes.Note(cause, id, by);
+        }
+    }
+
     public void Traded(int dead, int by) { AddBuddies(dead, by, 12f); Forgive(dead, by, 8f); }
     public void Gifted(int from, int to) { AddBuddies(from, to, 18f); Forgive(to, from, 20f); Calm(Get(to), 8f); }
     public void Helped(int id, int by) => AddBuddies(id, by, 10f);
@@ -188,7 +207,7 @@ public sealed class SocialState
         if (won)
         {
             p.LossStreak = 0;
-            Calm(p, roundKills >= 2 ? 25f : 11f);
+            Calm(p, (roundKills >= 2 ? 25f : 11f) * p.Relief);
             p.Hype = Clamp(p.Hype + 7f);
         }
         else
@@ -197,6 +216,7 @@ public sealed class SocialState
             Anger(p, 5f + 3f * Math.Min(5, p.LossStreak - 1));
             if (roundKills == 0) Anger(p, 3f);
             if (p.DryStreak >= 4) Anger(p, 6f);
+            if (p.LossStreak >= 2) Causes.Note(TemperCause.LossStreak, id);
             p.Hype *= 0.6f;
         }
     }
@@ -204,9 +224,10 @@ public sealed class SocialState
     // Called once per new round.
     public void Decay()
     {
+        Causes.NextRound();
         foreach (var p in _players.Values)
         {
-            p.Anger = Math.Max(0f, p.Anger * 0.9f - 2f);
+            p.Anger = Math.Max(0f, p.Anger * (1f - 0.1f * p.Cool) - 2f * p.Cool);
             p.Hype = Math.Max(0f, p.Hype * 0.75f - 2f);
             p.KilledThisRound = false;
         }
@@ -227,7 +248,7 @@ public sealed class SocialState
         var b = Get(about);
         switch (effect)
         {
-            case "flame": Anger(b, 9f); AddGrudge(about, speaker, 14f); Calm(a, 4f); break;
+            case "flame": Anger(b, 9f); Causes.Note(TemperCause.Flamed, about, speaker); AddGrudge(about, speaker, 14f); Calm(a, 4f); break;
             case "nag": Anger(b, 4f); AddGrudge(about, speaker, 6f); break;
             case "answer": Calm(a, 3f); AddGrudge(about, speaker, 5f); break;
             case "praise": Calm(b, 7f); b.Hype = Clamp(b.Hype + 8f); AddBuddies(speaker, about, 9f); Forgive(about, speaker, 12f); break;
@@ -257,7 +278,7 @@ public sealed class SocialState
     }
 
     private static float Clamp(float v) => Math.Clamp(v, 0f, 100f);
-    private static void Anger(Player p, float points) => p.Anger = Math.Clamp(p.Anger + points / p.Resilience, 0f, p.AngerCap);
+    private static void Anger(Player p, float points) => p.Anger = Math.Clamp(p.Anger + points * p.Gain / p.Resilience, 0f, p.AngerCap);
     private static void Calm(Player p, float points) => p.Anger = Math.Max(0f, p.Anger - points);
 
     private void AddGrudge(int from, int to, float points)

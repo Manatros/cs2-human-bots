@@ -32,8 +32,8 @@ public partial class NadeSystemPlugin : BasePlugin
         if (player == null || !player.IsValid || @event.Radius <= 0 || @event.Duration <= 0f)
             return HookResult.Continue;
 
-        var origin = GetActiveLivePawn(player)?.AbsOrigin;
-        if (origin == null) return HookResult.Continue;
+        var pawn = GetActiveLivePawn(player);
+        if (pawn?.AbsOrigin is not { } origin || !@event.Step || IsSilentStep(pawn)) return HookResult.Continue;
 
         HearSound(player, origin, @event.Radius);
         return HookResult.Continue;
@@ -46,7 +46,10 @@ public partial class NadeSystemPlugin : BasePlugin
 
         var p = @event.Userid;
         if (p != null && p.IsValid)
+        {
             _botLastFireTime[(uint)p.Index] = Server.CurrentTime;
+            // Direction alone cannot supply a grenade target.
+        }
         return HookResult.Continue;
     }
 
@@ -72,7 +75,7 @@ public partial class NadeSystemPlugin : BasePlugin
                     int word = slot / 32;
                     int bit  = slot % 32;
                     if (word >= 0 && word < mask.Length)
-                        return (mask[word] & (1u << bit)) != 0;
+                        return (mask[word] & (1u << bit)) != 0 && EnemySeesTargetGeometric(enemy, target);
                 }
             }
         }
@@ -91,8 +94,8 @@ public partial class NadeSystemPlugin : BasePlugin
         if (ep?.AbsOrigin == null || ep.EyeAngles == null) return false;
         if (tp?.AbsOrigin == null) return false;
 
-        float eyeX = ep.AbsOrigin.X, eyeY = ep.AbsOrigin.Y, eyeZ = ep.AbsOrigin.Z + 64f;
-        float tx = tp.AbsOrigin.X, ty = tp.AbsOrigin.Y, tz = tp.AbsOrigin.Z + 64f;
+        float eyeX = ep.AbsOrigin.X, eyeY = ep.AbsOrigin.Y, eyeZ = ep.AbsOrigin.Z + ep.ViewOffset.Z;
+        float tx = tp.AbsOrigin.X, ty = tp.AbsOrigin.Y, tz = tp.AbsOrigin.Z + tp.ViewOffset.Z;
 
         float dx = tx - eyeX, dy = ty - eyeY, dz = tz - eyeZ;
         float dist2 = dx * dx + dy * dy + dz * dz;

@@ -1,3 +1,4 @@
+using BotControllerApi;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Capabilities;
@@ -48,24 +49,16 @@ public partial class NadeSystemPlugin : BasePlugin
     private Dictionary<uint, int> _roundSpendPerBot  = new();
     private Dictionary<uint, int> _roundNadeMoneyPerBot = new();
     private HashSet<uint>         _poorBots          = new();
+    private static readonly PluginCapability<IBotControllerApi> BotCtrlCap = new("botcontroller:api");
+    private IBotControllerApi? _api;
+    private int _throwGen;
+    private readonly HashSet<uint> _plantingBots = new();
     // Information System
     private Dictionary<string, float> _probFailCooldown = new();
-    // flash immunity
-    private Dictionary<uint, float> _botFlashImmunityUntil = new();
-    // Special Nades
-    private bool _defuseSmokeUsed    = false;
-    private bool _defuseFlashUsed    = false;
-    private bool _plantSmokeUsed     = false;
     // key = TeamNum (2=T, 3=CT)
     private Dictionary<int, RoundCounter> _roundCountByTeam = new();
-    // Less Mode: per-bot round throw counter (key = bot Index)
+    // Per-bot round throw counter (enforced across all modes, matching real CS2 inventory caps)
     private Dictionary<uint, RoundCounter> _roundCountByBot = new();
-    // key = bot Id, value = first continuous damage time
-    private Dictionary<uint, float> _botMolotovDmgStart = new();
-    // team-side cooldown: key = teamNum (2=T,3=CT), value = expiry time
-    private Dictionary<int, float>  _molotovEscapeSmokeCooldown = new();
-    // Normal and More modes
-    private Dictionary<int, float> _retaliationCooldown      = new();
     // Normal Mode
     private Dictionary<int,  int>    _earlySmokeCountByTeam   = new();
     private Dictionary<uint, HashSet<string>> _botInFlashZone = new();

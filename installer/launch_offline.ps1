@@ -6,6 +6,9 @@
     or if the sandbox points inside a Steam library folder.
 .PARAMETER Speech
     1 (default) starts the local speech server for AI voices if it is installed, 0 leaves it off.
+.PARAMETER VoiceOrders
+    1 (default) enables F9 push-to-talk orders on the LAN listen server if local recognition is installed.
+    0 leaves microphone input off.
 .PARAMETER DryRun
     Runs all safety checks and prints what would be written and launched (JSON).
     Writes nothing and starts nothing.
@@ -32,6 +35,8 @@ param(
     [int]$AllChat = -1,
     [ValidateRange(0, 1)]
     [int]$Speech = 1,
+    [ValidateRange(0, 1)]
+    [int]$VoiceOrders = 1,
     [ValidatePattern('^([0-9](\.[0-9]{1,3})?)?\z')]
     [string]$AimFeel = '',
     [ValidateSet('', 'rules', 'external')]
@@ -167,7 +172,9 @@ foreach ($name in @('gamemode_competitive_server.cfg', 'gamemode_casual_server.c
     [IO.File]::WriteAllLines($cfg, [string[]]($keep + $hook))
 }
 
-if ($Speech -eq 1) {
+# Recorded voices need no speech server.
+$recorded = Test-Path -Path (Join-Path $SandboxDir 'game\csgo\addons\counterstrikesharp\plugins\HumanBots\voicebank\*.hvb')
+if ($Speech -eq 1 -and -not $recorded) {
     $voiceServer = Join-Path $PSScriptRoot 'voice_server.ps1'
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'cs2-human-bots\voices\app\pocket-tts.exe')) {
         try {
@@ -180,4 +187,22 @@ if ($Speech -eq 1) {
 }
 
 Write-Host "Launching VAC-isolated offline sandbox: $exe $($argsList -join ' ')" -ForegroundColor Green
-Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory (Split-Path $exe)
+$voiceHelper = Join-Path $PSScriptRoot 'voice_orders.py'
+$voicePython = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+$previousSession = $env:HUMANBOTS_VOICE_SESSION
+$session = $null
+try {
+    $env:HUMANBOTS_VOICE_SESSION = $null
+    if ($VoiceOrders -eq 1 -and -not $Dedicated -and $voicePython -and (Test-Path -LiteralPath $voiceHelper)) {
+        $session = [Guid]::NewGuid().ToString('N')
+        $env:HUMANBOTS_VOICE_SESSION = $session
+    }
+    $gameProcess = Start-Process -FilePath $exe -ArgumentList $argsList -WorkingDirectory (Split-Path $exe) -PassThru
+}
+finally { $env:HUMANBOTS_VOICE_SESSION = $previousSession }
+if ($session) {
+    try {
+        Start-Process -FilePath $voicePython.Source -WindowStyle Hidden -ArgumentList ('"{0}" --pid {1} --session {2}' -f $voiceHelper, $gameProcess.Id, $session)
+    }
+    catch { Write-Warning "Voice orders off: $($_.Exception.Message)" }
+}

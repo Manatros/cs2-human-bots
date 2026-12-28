@@ -14,7 +14,22 @@ namespace HumanBots;
 // A field of view of a human replaces the 360 degree search view.
 public sealed partial class HumanBotsPlugin
 {
-    private static readonly string[] SensePatches = ["OnAudibleEvent_GlobalHearRange", "BombPickup_CT_GlobalHearRange", "IsNoticable_AlwaysTrue"];
+    // Unfair CS2-Bot-Improver (BotAI) server patches reverted in "fair" mode so bots only use human-legal info & aim rules:
+    // - No global hearing of footsteps/gunfire, bomb pickups, or bomb beeps
+    // - No instant global knowledge of planted bombsite without seeing/hearing
+    // - No 360-degree always-noticing vision bypass
+    // - No sniper spread/zoom bypasses or shooting without steady view
+    private static readonly string[] SensePatches =
+    [
+        "OnAudibleEvent_GlobalHearRange",
+        "BombPickup_CT_GlobalHearRange",
+        "BombBeep_CT_GlobalHearRange",
+        "OnBombPlanted_AllBotsLearnSite",
+        "IsNoticable_AlwaysTrue",
+        "AttackState_SkipSniperSpreadCheck",
+        "AttackState_SkipZoomFireShortcut",
+        "AttackState_SkipSteadyFireShortcut"
+    ];
 
     private sealed class SensePatch
     {
@@ -99,6 +114,27 @@ public sealed partial class HumanBotsPlugin
         if (PositionOf(from) is not { } a || PositionOf(to) is not { } b || EyeYawOf(from) is not { } yaw) return null;
         float d = MathF.Atan2(b.Y - a.Y, b.X - a.X) * 180f / MathF.PI - yaw;
         return MathF.Abs(MathF.IEEERemainder(d, 360f));
+    }
+
+    // One line at startup. Without this data nothing can be reverted, and a patched server would keep its global hearing unnoticed.
+    private void CheckSenseData()
+    {
+        string problem;
+        try
+        {
+            string file = Path.Combine(ModuleDirectory, "..", "BotAI", "gamedata.json");
+            if (!File.Exists(file)) problem = "BotAI/gamedata.json not found";
+            else
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                string os = OperatingSystem.IsWindows() ? "windows" : "linux";
+                var missing = SensePatches.Where(n => !doc.RootElement.TryGetProperty(n, out var e) || !e.TryGetProperty(os, out _)).ToList();
+                if (missing.Count == 0) return;
+                problem = $"BotAI/gamedata.json has no {os} entry for {string.Join(", ", missing)}";
+            }
+        }
+        catch (Exception ex) { problem = $"BotAI/gamedata.json not readable ({ex.Message})"; }
+        Log($"WARNING senses: {problem}. Fair senses cannot be verified; if the server is patched, bots keep hearing the whole map.");
     }
 
     private List<SensePatch> FindSensePatches()

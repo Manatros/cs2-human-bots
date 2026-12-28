@@ -45,12 +45,13 @@
     <None Update="translations/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="personalities.json;voices.json;places.json;Concentus.LICENSE.txt;dialogue/*.json">
+    <None Update="personalities.json;voices.json;voicebank.json;places.json;setups/*.json;angles/*.json;Concentus.LICENSE.txt;dialogue/*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <PackageReference Include="Concentus" Version="2.2.2" GeneratePathProperty="true" ExcludeAssets="runtime" />
     <!-- The managed Opus encoder is the only library shipped next to the plugin. -->
     <None Include="$(PkgConcentus)/lib/net8.0/Concentus.dll" CopyToOutputDirectory="PreserveNewest" Link="Concentus.dll" Visible="false" />
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
     <EmbeddedResource Include="schema.json" LogicalName="HumanBots.schema.json" />
   </ItemGroup>
 
